@@ -1,0 +1,137 @@
+{
+  "standard.txt": {
+    "status": "PARSED",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"line:4"},{"label":"B","text":"17","at":"line:6"}],"source":{"start":"line:2","end":"line:6"},"answer":{"label":"B","at":"line:12"},"status":"PARSED"},
+      {"section":"","number":2,"stem":"How many times does 4 occur in 404?","options":[{"label":"A","text":"Twice","at":"line:8"},{"label":"B","text":"Three times","at":"line:9"}],"source":{"start":"line:7","end":"line:9"},"answer":{"label":"A","at":"line:11"},"status":"PARSED"}
+    ],
+    "issues": []
+  },
+  "standard.pdf": {
+    "status": "PARSED",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"page:1:line:4"},{"label":"B","text":"17","at":"page:1:line:6"}],"source":{"start":"page:1:line:2","end":"page:1:line:6"},"answer":{"label":"B","at":"page:1:line:12"},"status":"PARSED"},
+      {"section":"","number":2,"stem":"How many times does 4 occur in 404?","options":[{"label":"A","text":"Twice","at":"page:1:line:8"},{"label":"B","text":"Three times","at":"page:1:line:9"}],"source":{"start":"page:1:line:7","end":"page:1:line:9"},"answer":{"label":"A","at":"page:1:line:11"},"status":"PARSED"}
+    ],
+    "issues": []
+  },
+  "standard.docx": {
+    "status": "PARSED",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"paragraph:4:line:1"},{"label":"B","text":"17","at":"paragraph:6:line:1"}],"source":{"start":"paragraph:2:line:1","end":"paragraph:6:line:1"},"answer":{"label":"B","at":"paragraph:12:line:1"},"status":"PARSED"},
+      {"section":"","number":2,"stem":"How many times does 4 occur in 404?","options":[{"label":"A","text":"Twice","at":"paragraph:8:line:1"},{"label":"B","text":"Three times","at":"paragraph:9:line:1"}],"source":{"start":"paragraph:7:line:1","end":"paragraph:9:line:1"},"answer":{"label":"A","at":"paragraph:11:line:1"},"status":"PARSED"}
+    ],
+    "issues": []
+  },
+  "sections.txt": {
+    "status": "PARSED",
+    "questions": [
+      {"section":"甲","number":1,"stem":"盒子中有 2 个方块，再放入 1 个，有几个？","options":[{"label":"A","text":"2 个","at":"line:4"},{"label":"B","text":"3 个","at":"line:5"}],"source":{"start":"line:3","end":"line:5"},"answer":{"label":"B","at":"line:14"},"status":"PARSED"},
+      {"section":"乙","number":1,"stem":"数一数 909 中有几个 9？","options":[{"label":"A","text":"2 个","at":"line:8"},{"label":"B","text":"3 个","at":"line:9"}],"source":{"start":"line:7","end":"line:9"},"answer":{"label":"A","at":"line:12"},"status":"PARSED"}
+    ],
+    "issues": []
+  },
+  "cross-page.pdf": {
+    "status": "PARSED",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"page:1:line:4"},{"label":"B","text":"17","at":"page:2:line:2"}],"source":{"start":"page:1:line:2","end":"page:2:line:2"},"answer":{"label":"B","at":"page:2:line:4"},"status":"PARSED"}
+    ],
+    "issues": []
+  },
+  "missing-answer.txt": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Calculate 2 + 1.","options":[{"label":"A","text":"2","at":"line:2"},{"label":"B","text":"3","at":"line:3"}],"source":{"start":"line:1","end":"line:3"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"Calculate 4 - 2.","options":[{"label":"A","text":"2","at":"line:5"},{"label":"B","text":"3","at":"line:6"}],"source":{"start":"line:4","end":"line:6"},"answer":{"label":"A","at":"line:8"},"status":"PARSED"}
+    ],
+    "issues": [
+      {"code":"MISSING_ANSWER","at":"line:1"}
+    ]
+  },
+  "conflicting-answers.txt": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Calculate 2 + 1.","options":[{"label":"A","text":"2","at":"line:2"},{"label":"B","text":"3","at":"line:3"}],"source":{"start":"line:1","end":"line:3"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"Calculate 4 - 2.","options":[{"label":"A","text":"2","at":"line:5"},{"label":"B","text":"3","at":"line:6"}],"source":{"start":"line:4","end":"line:6"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"DUPLICATE_ANSWER","at":"line:9"},
+      {"code":"ANSWER_OPTION_ABSENT","at":"line:10"}
+    ]
+  },
+  "unscoped.txt": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"甲","number":1,"stem":"Calculate 2 + 1.","options":[{"label":"A","text":"2","at":"line:3"},{"label":"B","text":"3","at":"line:4"}],"source":{"start":"line:2","end":"line:4"},"answer":null,"status":"REVIEW"},
+      {"section":"乙","number":1,"stem":"Calculate 4 - 2.","options":[{"label":"A","text":"2","at":"line:7"},{"label":"B","text":"3","at":"line:8"}],"source":{"start":"line:6","end":"line:8"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"MISSING_ANSWER_SECTION","at":"line:10"}
+    ]
+  },
+  "ambiguous-number.txt": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Read the second instruction below.","options":[],"source":{"start":"line:1","end":"line:1"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"This line is a numbered instruction inside question 1.","options":[{"label":"A","text":"One instruction","at":"line:3"},{"label":"B","text":"Two instructions","at":"line:4"}],"source":{"start":"line:2","end":"line:4"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"Calculate 4 - 2.","options":[{"label":"A","text":"2","at":"line:6"},{"label":"B","text":"3","at":"line:7"}],"source":{"start":"line:5","end":"line:7"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"INCOMPLETE_OPTIONS","at":"line:1"},
+      {"code":"DUPLICATE_QUESTION","at":"line:5"},
+      {"code":"QUESTION_SEQUENCE","at":"line:5"}
+    ]
+  },
+  "two-columns.pdf": {
+    "status": "REVIEW",
+    "questions": [],
+    "issues": [
+      {"code":"PDF_READING_ORDER","at":"page:1"}
+    ]
+  },
+  "scan.pdf": {
+    "status": "REVIEW",
+    "questions": [],
+    "issues": [
+      {"code":"PDF_SCAN_PAGE","at":"page:1"}
+    ]
+  },
+  "mixed-scan.pdf": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"page:1:line:4"},{"label":"B","text":"17","at":"page:1:line:6"}],"source":{"start":"page:1:line:2","end":"page:1:line:6"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"How many times does 4 occur in 404?","options":[{"label":"A","text":"Twice","at":"page:1:line:8"},{"label":"B","text":"Three times","at":"page:1:line:9"}],"source":{"start":"page:1:line:7","end":"page:1:line:9"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"PDF_SCAN_PAGE","at":"page:2"}
+    ]
+  },
+  "blank-page.pdf": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Which value equals 12 + 5?\n3.14 is a decimal in this example, not a new question.","options":[{"label":"A","text":"15\nThis option is intentionally wrapped.","at":"page:1:line:4"},{"label":"B","text":"17","at":"page:1:line:6"}],"source":{"start":"page:1:line:2","end":"page:1:line:6"},"answer":null,"status":"REVIEW"},
+      {"section":"","number":2,"stem":"How many times does 4 occur in 404?","options":[{"label":"A","text":"Twice","at":"page:1:line:8"},{"label":"B","text":"Three times","at":"page:1:line:9"}],"source":{"start":"page:1:line:7","end":"page:1:line:9"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"PDF_NO_TEXT","at":"page:2"}
+    ]
+  },
+  "graphics.pdf": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Which shape is drawn below?","options":[{"label":"A","text":"Triangle","at":"page:1:line:2"},{"label":"B","text":"Square","at":"page:1:line:3"}],"source":{"start":"page:1:line:1","end":"page:1:line:3"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"PDF_VISUAL_CONTENT","at":"page:1"}
+    ]
+  },
+  "formula.docx": {
+    "status": "REVIEW",
+    "questions": [
+      {"section":"","number":1,"stem":"Use the formula below to compare the two values.","options":[{"label":"A","text":"Equal","at":"paragraph:2:line:1"},{"label":"B","text":"Different","at":"paragraph:3:line:1"}],"source":{"start":"paragraph:1:line:1","end":"paragraph:3:line:1"},"answer":null,"status":"REVIEW"}
+    ],
+    "issues": [
+      {"code":"DOCX_COMPLEX_PARAGRAPH","at":"paragraph:1"}
+    ]
+  }
+}

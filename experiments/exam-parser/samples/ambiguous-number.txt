@@ -1,0 +1,10 @@
+1. Read the second instruction below.
+2. This line is a numbered instruction inside question 1.
+A. One instruction
+B. Two instructions
+2. Calculate 4 - 2.
+A. 2
+B. 3
+Answers
+1. B
+2. A

@@ -1,0 +1,10 @@
+[甲]
+1. Calculate 2 + 1.
+A. 2
+B. 3
+[乙]
+1. Calculate 4 - 2.
+A. 2
+B. 3
+Answers
+1. B

@@ -1,0 +1,12 @@
+Paper: ZhiXu arithmetic practice
+1. Which value equals 12 + 5?
+3.14 is a decimal in this example, not a new question.
+A. 15
+   This option is intentionally wrapped.
+B. 17
+2. How many times does 4 occur in 404?
+A. Twice
+B. Three times
+Answers
+2. A
+1. B
