@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: zhixu
+  datasource:
+    url: ${ZHIXU_DB_URL}
+    username: ${ZHIXU_DB_USER}
+    password: ${ZHIXU_DB_PASSWORD}
+  flyway:
+    encoding: UTF-8
+    clean-disabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

@@ -1,0 +1,17 @@
+{
+  "name": "zhixu-miniapp",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.16.0",
+  "engines": {
+    "node": "24.18.0",
+    "npm": "11.16.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "4.1.0",
+    "typescript": "5.9.3"
+  }
+}

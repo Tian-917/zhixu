@@ -1,0 +1,21 @@
+services:
+  mysql:
+    image: mysql:8.4.13.1@sha256:1bb6a587d78afb1ad0e91dcf29fd915ef30ac324bf9a51a0553249f8dc21f909
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_0900_ai_ci, --mysqlx=OFF]
+    ports:
+      - "127.0.0.1:${ZHIXU_DB_PORT:-13306}:3306"
+    environment:
+      MYSQL_DATABASE: ${ZHIXU_DB_NAME:-zhixu}
+      MYSQL_USER: ${ZHIXU_DB_USER:-zhixu}
+      MYSQL_PASSWORD: ${ZHIXU_DB_PASSWORD:?set ZHIXU_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${ZHIXU_DB_ROOT_PASSWORD:?set ZHIXU_DB_ROOT_PASSWORD}
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, --silent]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+volumes:
+  mysql-data:

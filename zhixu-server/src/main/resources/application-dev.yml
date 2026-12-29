@@ -1,0 +1,8 @@
+server:
+  address: 127.0.0.1
+  port: ${ZHIXU_HTTP_PORT:8080}
+
+spring:
+  datasource:
+    url: ${ZHIXU_DB_URL:jdbc:mysql://127.0.0.1:13306/zhixu?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC}
+    username: ${ZHIXU_DB_USER:zhixu}

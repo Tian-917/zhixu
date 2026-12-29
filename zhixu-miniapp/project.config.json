@@ -1,0 +1,7 @@
+{
+  "description": "知序微信小程序",
+  "projectname": "知序",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/"
+}

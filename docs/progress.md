@@ -68,3 +68,24 @@
 
 - 复杂版式由用户对照原页或段落校对。首版原型仍需扩充中文 PDF 字体、非对齐双栏和 DOCX 复杂结构样本。扫描页提示换文字版或手录。无可靠答案时保留为空。
 - 下一步第 06 步验证单体基线与组件版本，第 07 步约定解析草稿、来源定位及校对状态。文件导入前还需验证私有存储、解压和进程资源限制、超时、取消、清理与任务恢复，并在 2 核 2 GB 上复测。平台类目、AppID、备案和域名仍需正式发布前核验。
+
+## 第 06 步 · 架构、版本与本地环境 · 2026-12-29
+
+### 完成情况与修改文件
+
+- 桌面查阅两份知序指南并核对第 03–05 步。工作目录 `D:/ZhiXu` 的 Git 仍是校园一站，`main` 较其本地 `origin/main` 超前 7 个提交且有未提交改动。以已有知序检出的 `13fbbc6` 为基线，在 `D:/ZhiXu/.local/知序` 构建并交付。GitHub API 核对该基线为知序远端 `main` 的当前提交。校园一站工作树和此前知序检出均保留。
+- [后端 POM](../zhixu-server/pom.xml) 建立唯一 Spring Boot 应用。名称「知序」、artifactId `zhixu-server`。加入本地数据库配置、Flyway V1 探针表及 [MyBatis 集成测试](../zhixu-server/src/test/java/com/zhixu/DatabaseSmokeIT.java)。更新仓库入口、IDEA 名称和 Maven 关联。
+- [原生小程序](../zhixu-miniapp/project.config.json) 增加首页、TypeScript、静态资源构建及 npm 锁。开发库使用 [Compose 与固定镜像摘要](../deploy/compose.dev.yml)，Windows 使用 [独立 MySQL 冒烟脚本](../scripts/smoke-windows.ps1)。应用从环境变量读数据库密码。
+- [架构](architecture.md) 记录官方兼容矩阵和解析方案，[安装与复验](setup.md) 记录实际版本、来源、校验和、命令及 Windows/Linux 差异。固定 Spring Boot 4.2.0、MyBatis-Plus 3.5.19、Flyway 12.11.0、Connector/J 26.10.0、MySQL 8.4.13.1、Node.js 24.18.0 和 TypeScript 5.9.3。交付 [Wrapper 属性](../.mvn/wrapper/maven-wrapper.properties)、[Maven 解析依赖树](../zhixu-server/dependencies.lock) 和 [npm 锁文件](../zhixu-miniapp/package-lock.json)。
+
+### 测试与证据
+
+- 在中文路径以 Microsoft OpenJDK 17.0.19 和 Maven Wrapper 3.9.14 编译、生成依赖树并打包。以 `npm.cmd ci` 和 `npm.cmd run build` 编译并生成小程序 JavaScript、WXML 与 JSON。逐项核对仓库目录、IDEA 文件、Maven POM 和小程序配置的中文名称。
+- Windows 原生 MySQL 8.4.13.1 用 ASCII 数据目录完成两轮独立复验。MySQL 启动日志记录完整补丁版本，SQL `VERSION()` 按兼容规则返回 8.4.13。两套空库迁移前表数为 0，启动后 V1 均成功。Failsafe 1 项测试通过，验证 `SELECT 1`、MyBatis 写入和读取中文、异常回滚后探针表行数为 0。JAR 在 18080 启动并返回 `UP`。最后一轮证据位于 `zhixu-server/target/failsafe-reports/` 和本机 `D:/ZhiXu/.local/step06-tools/zhixu-smoke-ecabdb87d83e4eb8b40e01a79efca7c1/`。
+- 执行 `mvnw.cmd -B -ntp -f experiments/exam-parser/pom.xml test`，第 05 步的 15 个样本全部通过。报告位于 `experiments/exam-parser/target/surefire-reports/`。
+
+### 待实测、阻塞与下一步
+
+- IDEA 2025.3.4 的项目配置已核对，窗口与最近项目显示待复核。微信开发者工具 CLI 启动提示缺少 Electron，工具内编译和真机待测。当前环境没有 Docker CLI，WSL 查询受限，Linux Compose、生产启动、TLS 和 2 核 2 GB 容量待实测。
+- 下一步第 07 步定义 ER 图、数据字典、OpenAPI 和 V2 业务迁移，验证双用户同名资源、复合所有权与跨用户关联。既有校园一站数据的 ID 映射和导入方式仍需明确。解析实施依赖草稿与来源契约、较复杂中文样卷、私有存储与资源限额。
+- 第 09–10 步依赖知序 AppID、会话和 TDesign 运行时验证。正式发布依赖个人主体、名称、服务类目、备案、HTTPS 和合法域名。

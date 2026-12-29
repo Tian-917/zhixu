@@ -1,0 +1,12 @@
+/.local/
+**/target/
+**/node_modules/
+**/.env
+**/.env.*
+!**/.env.example
+/zhixu-miniapp/dist/
+/zhixu-miniapp/project.private.config.json
+/.idea/*
+!/.idea/.name
+!/.idea/misc.xml
+*.iml
