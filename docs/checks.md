@@ -10,7 +10,7 @@ Set-Location 知序
 pwsh -NoProfile -File scripts/check.ps1
 ```
 
-默认命令不连数据库。它会清理后端构建目录，执行 Java 编译和 lint、单元及 MockMvc 测试、单 JAR 数量及依赖树比较、两次真实生产启动失败验证、解析样本回归、OpenAPI 引用和示例检查、页面操作与模型字典核对、小程序严格 TypeScript 编译。两个 npm 项目都用锁文件重新安装依赖。任一阶段失败都会退出并返回非零状态。
+默认命令不连数据库。它会清理后端构建目录，执行 Java 编译和 lint、单元及 MockMvc 测试、单 JAR 数量及依赖树比较、JAR 测试类排除及五组启动失败验证、解析样本回归、OpenAPI 引用和示例检查、页面操作与模型字典核对、小程序严格 TypeScript 编译。两个 npm 项目都用锁文件重新安装依赖。任一阶段失败都会退出并返回非零状态。
 
 ### Windows 全量复验
 
@@ -44,7 +44,7 @@ pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome 'D:/tools/mysql
 
 ## 手工核验和证据
 
-- 在没有数据库配置的新终端执行 `java -jar zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod`，预期非零退出并列出 `ZHIXU_DB_URL`、`ZHIXU_DB_USER`、`ZHIXU_DB_PASSWORD`。默认 profile 为 prod。运行 `node scripts/check-production.mjs` 可重复验证空配置及带标记密码的部分配置，子进程不继承业务配置。
+- 在没有数据库和微信配置的新终端执行 `java -jar zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod`，预期非零退出并列出 `ZHIXU_DB_URL`、`ZHIXU_DB_USER`、`ZHIXU_DB_PASSWORD`、`ZHIXU_WECHAT_APP_ID`、`ZHIXU_WECHAT_APP_SECRET`。默认 profile 为 prod。运行 `node scripts/check-production.mjs` 可重复验证空配置、带标记密码的部分配置、缺 AppSecret 和禁用测试身份，子进程不继承业务配置。登录与课程权限用例见[第 09 步](auth.md)。
 - 按[安装说明](setup.md)启动 dev 后执行 `curl -i http://127.0.0.1:8080/actuator/health`，预期 HTTP 200、服务端生成的 `X-Request-Id` 和唯一字段 `{"status":"UP"}`。该探针用于进程存活检查，数据库就绪度另由迁移和 SQL 冒烟验证。管理目录、组件、环境和指标端点应返回 404。
 - `zhixu-server/target/surefire-reports/` 记录参数、分页、请求号、异常映射、配置和隔离负例，`zhixu-server/target/failsafe-reports/` 记录真实 HTTP、脱敏、事务和 MySQL 结果，`experiments/exam-parser/target/surefire-reports/` 记录样卷检查。仅测试类路径包含模拟接口。报告和日志只在本机检查。
 

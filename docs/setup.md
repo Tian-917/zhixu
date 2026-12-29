@@ -71,4 +71,4 @@ ZHIXU_SMOKE_DB_PASSWORD="$ZHIXU_DB_PASSWORD" ZHIXU_DB_PORT=13307 \
 docker compose -p "$smoke_project" -f deploy/compose.dev.yml down
 ```
 
-生产启动时提供 `ZHIXU_DB_URL`、`ZHIXU_DB_USER` 和 `ZHIXU_DB_PASSWORD`，根据数据库证书配置 `sslMode=VERIFY_IDENTITY`。回环开发 profile 的 JDBC 参数仅用于本地。首次发布前在目标 Linux 主机验证 Docker 版本、镜像拉取、容器启动、权限、TLS、容量和备份恢复。本次 Windows 的 WSL 列表查询返回 `E_ACCESSDENIED`，Docker/Compose 和 Linux 命令未执行。微信 CLI 帮助返回 `Cannot find Electron executable`，小程序运行时编译、IDEA 界面、真机和真实平台配置待实测。
+生产启动时提供 `ZHIXU_DB_URL`、`ZHIXU_DB_USER`、`ZHIXU_DB_PASSWORD` 和[微信后端配置](auth.md) `ZHIXU_WECHAT_APP_ID`、`ZHIXU_WECHAT_APP_SECRET`，根据数据库证书配置 `sslMode=VERIFY_IDENTITY`。回环开发 profile 的 JDBC 参数仅用于本地。首次发布前在目标 Linux 主机验证 Docker 版本、镜像拉取、容器启动、权限、TLS、容量和备份恢复。本次 Windows 的 WSL 列表查询返回 `E_ACCESSDENIED`，Docker/Compose 和 Linux 命令未执行。微信 CLI 帮助返回 `Cannot find Electron executable`，小程序运行时编译、IDEA 界面、真机和真实平台配置待实测。

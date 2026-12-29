@@ -15,7 +15,8 @@ public enum ApiError {
     INVALID_CONTENT(422, "内容无法处理"),
     VERSION_REQUIRED(428, "请提供资源版本"),
     RATE_LIMITED(429, "操作频繁，请稍后再试"),
-    INTERNAL_ERROR(500, "服务暂时不可用，请稍后再试");
+    INTERNAL_ERROR(500, "服务暂时不可用，请稍后再试"),
+    WECHAT_UNAVAILABLE(503, "微信登录暂时不可用，请稍后再试");
 
     final int status;
     final String message;

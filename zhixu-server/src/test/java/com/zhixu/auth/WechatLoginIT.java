@@ -1,0 +1,267 @@
+package com.zhixu.auth;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Import(WechatStub.class)
+@ActiveProfiles("test")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
+@ExtendWith(OutputCaptureExtension.class)
+class WechatLoginIT {
+    @Autowired WechatStub stub;
+    @Autowired JdbcTemplate jdbc;
+    @Value("${local.server.port}") int port;
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    @AfterEach
+    void cleanup() {
+        for (String table : List.of("course", "semester", "auth_session")) {
+            jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
+                    stub.app, stub.app + "-other");
+        }
+        jdbc.update("DELETE FROM app_user WHERE appid IN (?,?)", stub.app, stub.app + "-other");
+    }
+
+    private HttpResponse<String> request(String method, String path, String token, String body, String etag)
+            throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path))
+                .timeout(Duration.ofSeconds(10)).header("X-User-Id", "101").header("X-Test-User", "101");
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        if (etag != null) {
+            builder.header("If-Match", etag);
+        }
+        if (body != null) {
+            builder.header("Content-Type", "application/json");
+        }
+        return http.send(builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path, String token) throws Exception {
+        return request("GET", path, token, null, null);
+    }
+
+    private HttpResponse<String> exchange(String code) throws Exception {
+        return request("POST", "/auth/wechat", null, "{\"code\":\"" + code + "\"}", null);
+    }
+
+    private JsonNode login(String openId) throws Exception {
+        var response = exchange(stub.code(openId));
+        assertEquals(200, response.statusCode());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        assertFalse(response.body().contains("marker"));
+        var body = json.readTree(response.body());
+        assertEquals(3, body.size());
+        assertEquals(2, body.get("user").size());
+        assertTrue(body.get("user").get("id").isString());
+        assertTrue(body.get("accessToken").asString().matches("[A-Za-z0-9_-]{43}"));
+        assertTrue(Instant.parse(body.get("expiresAt").asString()).isAfter(Instant.now()));
+        return body;
+    }
+
+    private String token(String openId) throws Exception {
+        return login(openId).get("accessToken").asString();
+    }
+
+    private JsonNode error(HttpResponse<String> response, int status, String code) {
+        assertEquals(status, response.statusCode());
+        var body = json.readTree(response.body());
+        assertEquals(3, body.size());
+        assertEquals(response.headers().firstValue("X-Request-Id").orElseThrow(), body.get("requestId").asString());
+        assertEquals(code, body.get("code").asString());
+        assertFalse(response.body().contains("marker"));
+        assertTrue(response.headers().firstValue("ETag").isEmpty());
+        return body.get("message");
+    }
+
+    private int count(String sql) {
+        return jdbc.queryForObject(sql, Integer.class, stub.app);
+    }
+
+    @Test
+    void concurrentFirstLoginCreatesOneUserAndDistinctSessions() throws Exception {
+        int n = 8;
+        var pool = Executors.newFixedThreadPool(n);
+        var start = new CyclicBarrier(n);
+        var requests = new ArrayList<Future<JsonNode>>();
+        try {
+            for (int i = 0; i < n; i++) {
+                requests.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return login("same-marker");
+                }));
+            }
+            var ids = new HashSet<String>();
+            var tokens = new HashSet<String>();
+            for (var future : requests) {
+                var result = future.get(15, TimeUnit.SECONDS);
+                ids.add(result.get("user").get("id").asString());
+                tokens.add(result.get("accessToken").asString());
+            }
+            ids.add(login("same-marker").get("user").get("id").asString());
+            assertEquals(1, ids.size());
+            assertEquals(n, tokens.size());
+            assertEquals(1, count("SELECT COUNT(*) FROM app_user WHERE appid=?"));
+            assertEquals(n + 1, count("""
+                    SELECT COUNT(*) FROM auth_session s JOIN app_user u ON s.user_id=u.id
+                    WHERE u.appid=? AND TIMESTAMPDIFF(SECOND,s.created_at,s.expires_at)=604800
+                    """));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectedCodeTimeoutAndMalformedUpstreamNeverIssueSessions(CapturedOutput output) throws Exception {
+        error(exchange("invalid-marker"), 401, "UNAUTHENTICATED");
+        error(exchange(stub.prepare("{\"errcode\":40226}")), 401, "UNAUTHENTICATED");
+        error(exchange(stub.prepare("{\"errcode\":45011}")), 429, "RATE_LIMITED");
+        for (String reply : List.of("not-json-marker", "redirect", "null", "{\"errcode\":-1}",
+                "{\"openid\":\"marker\"}", "{\"errcode\":\"0\",\"openid\":\"marker\",\"session_key\":\"marker\"}")) {
+            error(exchange(stub.prepare(reply)), 503, "WECHAT_UNAVAILABLE");
+        }
+        assertTimeout(Duration.ofSeconds(5), () -> {
+            error(exchange(stub.prepare("stall")), 503, "WECHAT_UNAVAILABLE");
+        });
+        assertEquals(0, count("SELECT COUNT(*) FROM app_user WHERE appid=?"));
+        assertFalse(output.getAll().contains("marker"));
+    }
+
+    @Test
+    void rejectsIdentityInjectionAndReplay() throws Exception {
+        for (String body : List.of("{\"code\":1}", "{\"code\":\" \"}", "{\"code\":\"" + "x".repeat(257) + "\"}",
+                "{\"code\":\"marker\",\"openid\":\"101\"}", "{\"userId\":101}")) {
+            error(request("POST", "/auth/wechat", null, body, null), 400, "VALIDATION_ERROR");
+        }
+        error(get("/me?userId=101", null), 401, "UNAUTHENTICATED");
+        error(get("/me", "x".repeat(43)), 401, "UNAUTHENTICATED");
+        error(get("/courses/101", "malformed"), 401, "UNAUTHENTICATED");
+        String code = stub.code("once-marker");
+        assertEquals(200, exchange(code).statusCode());
+        error(exchange(code), 401, "UNAUTHENTICATED");
+        assertEquals(1, count("SELECT COUNT(*) FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE u.appid=?"));
+    }
+
+    @Test
+    void logoutRevokesOnlyPresentedDigestAndExpiryIsEnforced(CapturedOutput output) throws Exception {
+        var result = login("owner-marker");
+        var user = result.get("user");
+        assertTrue(user.get("currentSemesterId").isNull());
+        String first = result.get("accessToken").asString();
+        String second = token("owner-marker");
+        assertEquals(user, json.readTree(get("/me", first).body()));
+        var logout = request("POST", "/auth/logout", first, null, null);
+        assertEquals(204, logout.statusCode());
+        assertTrue(logout.body().isEmpty());
+        error(get("/me", first), 401, "UNAUTHENTICATED");
+        error(request("POST", "/auth/logout", first, null, null), 401, "UNAUTHENTICATED");
+        error(request("PATCH", "/courses/1", first, "{}", null), 401, "UNAUTHENTICATED");
+        assertEquals(200, get("/me", second).statusCode());
+        var digest = MessageDigest.getInstance("SHA-256").digest(first.getBytes(StandardCharsets.US_ASCII));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM auth_session WHERE user_id=? AND revoked_at IS NOT NULL
+                AND token_digest=?
+                """, Integer.class, user.get("id").asString(), digest));
+        jdbc.update("UPDATE auth_session SET expires_at=UTC_TIMESTAMP(6) WHERE user_id=?", user.get("id").asString());
+        error(get("/me", second), 401, "UNAUTHENTICATED");
+        String logs = output.getAll();
+        assertTrue(logs.contains("requestId=" + logout.headers().firstValue("X-Request-Id").orElseThrow()));
+        assertFalse(logs.contains("marker") || logs.contains(first) || logs.contains(second));
+    }
+
+    @Test
+    void sameOpenIdUnderAnotherAppDoesNotShareAccountsOrSessions() throws Exception {
+        var other = login("shared-marker");
+        jdbc.update("UPDATE app_user SET appid=? WHERE appid=?", stub.app + "-other", stub.app);
+        error(get("/me", other.get("accessToken").asString()), 401, "UNAUTHENTICATED");
+        var current = login("shared-marker");
+        assertNotEquals(other.get("user").get("id"), current.get("user").get("id"));
+        assertEquals(200, get("/me", current.get("accessToken").asString()).statusCode());
+    }
+
+    @Test
+    void closingAccountCannotReuseOrAcquireASession() throws Exception {
+        String token = token("closing-marker");
+        jdbc.update("UPDATE app_user SET status='CLOSING' WHERE appid=?", stub.app);
+        error(get("/me", token), 401, "UNAUTHENTICATED");
+        error(exchange(stub.code("closing-marker")), 401, "UNAUTHENTICATED");
+        assertEquals(1, count("SELECT COUNT(*) FROM app_user WHERE appid=? AND status='CLOSING'"));
+    }
+
+    @Test
+    void otherOwnersCourseLooksMissingForReadsAndWrites() throws Exception {
+        var a = login("alice-marker");
+        String alice = a.get("accessToken").asString();
+        String bob = token("bob-marker");
+        String owner = a.get("user").get("id").asString();
+        jdbc.update("""
+                INSERT INTO semester(user_id,name,first_monday,total_weeks,is_current)
+                VALUES (?,'春季','2026-03-02',18,1)
+                """, owner);
+        String semester = jdbc.queryForObject("SELECT id FROM semester WHERE current_owner=?", String.class, owner);
+        jdbc.update("INSERT INTO course(user_id,semester_id,name,teacher) VALUES (?,?,'数学','张老师')", owner, semester);
+        String id = jdbc.queryForObject("SELECT id FROM course WHERE user_id=?", String.class, owner);
+        String path = "/courses/" + id;
+        String absent = "/courses/" + Long.MAX_VALUE;
+        assertEquals(semester, json.readTree(get("/me", alice).body()).get("currentSemesterId").asString());
+        assertTrue(json.readTree(get("/me", bob).body()).get("currentSemesterId").isNull());
+        var original = get(path, alice);
+        assertEquals(200, original.statusCode());
+        assertEquals("\"1\"", original.headers().firstValue("ETag").orElseThrow());
+        String forged = "?userId=" + owner;
+        assertEquals(error(get(absent + forged, bob), 404, "NOT_FOUND"),
+                error(get(path + forged, bob), 404, "NOT_FOUND"));
+        String patch = "{\"name\":\"代数\",\"teacher\":null,\"archived\":true}";
+        for (String tag : new String[] {null, "\"1\"", "\"999\""}) {
+            assertEquals(error(request("PATCH", absent, bob, patch, tag), 404, "NOT_FOUND"),
+                    error(request("PATCH", path, bob, patch, tag), 404, "NOT_FOUND"));
+        }
+        assertEquals(original.body(), get(path, alice).body());
+        error(request("PATCH", path, alice, patch, null), 428, "VERSION_REQUIRED");
+        error(request("PATCH", path, alice, "{\"userId\":\"101\"}", "\"1\""), 400, "VALIDATION_ERROR");
+        var changed = request("PATCH", path, alice, patch, "\"1\"");
+        assertEquals(200, changed.statusCode());
+        assertEquals("\"2\"", changed.headers().firstValue("ETag").orElseThrow());
+        var course = json.readTree(changed.body());
+        assertEquals("代数", course.get("name").asString());
+        assertTrue(course.get("teacher").isNull());
+        Instant.parse(course.get("archivedAt").asString());
+        assertEquals(semester, course.get("semesterId").asString());
+        error(request("PATCH", path, alice, patch, "\"1\""), 412, "VERSION_CONFLICT");
+        error(get(path, bob), 404, "NOT_FOUND");
+        var restored = request("PATCH", path, alice, "{\"archived\":false}", "\"2\"");
+        assertTrue(json.readTree(restored.body()).get("archivedAt").isNull());
+    }
+}

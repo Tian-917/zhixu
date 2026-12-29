@@ -137,3 +137,24 @@
 ### 推送后 CI 复核
 
 - [首轮运行](https://github.com/Tian-917/zhixu/actions/runs/52471863657) 在拉取第 06 步固定的 MySQL 清单时返回 not found，尚未进入测试。更新 [Compose](../deploy/compose.dev.yml) 的镜像索引摘要，保留 MySQL 8.4.13.1。向 Docker 官方 Registry 按摘要读取索引，SHA-256 与配置一致，Linux amd64 版本为 8.4.13.1，子清单请求返回 200。[修复后运行 52472276916](https://github.com/Tian-917/zhixu/actions/runs/52472276916) 对应提交 `a58199e`，Ubuntu 检出、JDK 17、Node.js 24.18.0、临时 MySQL、全量检查与清理步骤均成功。
+
+## 第 09 步 · 微信登录与用户隔离 · 2026-12-29
+
+### 完成情况与修改文件
+
+- 指定的 `zhixu-docs/` 目录缺失，沿用桌面两份同名指南，核对第 08 步进度、V2 迁移和 OpenAPI。知序独立检出 `D:/ZhiXu/.local/知序` 起点为 GitHub main 的 `08340f4`，上层校园一站工作树保持原状。
+- [auth 包](../zhixu-server/src/main/java/com/zhixu/auth/) 新增 WechatClient、AuthController、SessionService、SessionInterceptor。后端固定 HTTPS 换码，按 AppID 与 openid 唯一建号，提供登录、当前用户和退出。会话选用 7 天固定有效期，只存 SHA-256 摘要，按请求检查撤销、到期、AppID 和账号状态。复用 V2，未更改迁移和依赖。
+- [course 包](../zhixu-server/src/main/java/com/zhixu/course/) 新增 CourseController、CourseService。实现课程详情与 PATCH 作为实际授权路径。按本人和资源 ID 读取及加锁，命中后校验版本，跨用户及缺失统一 404。更新 ApiError、StartupChecks、[OpenAPI](openapi.yaml)、[模型](model.md)和[小程序类型](../zhixu-miniapp/src/api/contracts.ts)。
+- [测试目录](../zhixu-server/src/test/java/com/zhixu/auth/) 新增 WechatStub、WechatLoginIT，更新 StartupChecksTest 和[生产检查脚本](../scripts/check-production.mjs)。更新 README、[安装](setup.md)和[检查说明](checks.md)，新增[配置、微信官方依据与真机验收清单](auth.md)。
+
+### 测试与证据
+
+- 在知序检出根目录执行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13409 -HttpPort 18409`。Java 17、MySQL 8.4.13.1、Node 24.18.0。最终 20 项单元和 MVC、14 项集成、15 项解析样卷全部通过，无跳过。空库 V1、V2 均成功，JAR 健康返回 UP。依赖锁、Java lint、TypeScript 构建和契约检查通过，覆盖 56 条路径、80 个操作及 53 个不同示例。
+- 7 项登录集成测试通过真实 HTTP 和隔离 MySQL，仅微信端使用回环替身。8 次并发首次登录加一次重登只建 1 个账号，产生 9 条会话。跨 AppID 同 openid 身份独立。失效及重放 code、风控、限流、异常响应、重定向、响应体超时均未错误签发会话。验证退出返回 204、旧令牌 401、其他会话仍有效、到期及 CLOSING 拒绝访问。捕获日志核对请求号，未发现测试密钥、code、session_key 标记或明文令牌。
+- 双账号实测 B 读取和修改 A 的课程与缺失 ID 同为 404 NOT_FOUND，提示一致、无 ETag，带正确、错误或缺失 If-Match 均不泄露存在性。A 的数据未变，A 可编辑、归档及恢复。打包检查确认测试类不在 JAR，缺配置、test 和 prod,test 均拒绝启动。
+- 本机证据为 `.local/step09-final.log`、`zhixu-server/target/failsafe-reports/com.zhixu.auth.WechatLoginIT.txt`、同目录其余集成报告及后端与解析实验的 `target/surefire-reports/`。临时 MySQL 与 JAR 日志位于 `D:/ZhiXu/.local/step06-tools/zhixu-smoke-266067c2d1984ca19843561545883ce5/`。运行产物不入库。
+
+### 待实测、阻塞与下一步
+
+- 本次未请求真实微信换码，未做真机验收。依赖知序专用 AppID、由后端安全注入的 AppSecret、独立预发布环境、HTTPS 合法域名、可用微信开发者工具和两名体验成员。按[真机清单](auth.md#真机待验)复查冷启动、弱网、多设备、切号缓存及代理和监控脱敏。
+- 下一步第 10 步完成原生小程序请求层和 wx.login 联调、统一处理并发失效及退出清缓存。第 11 步接续学期、建课、课程列表、排课和归档关联校验。后续需落地过期会话清理、登录入口限流与第 22 步账号注销流程。正式发布仍依赖平台主体、类目、备案和部署验收。

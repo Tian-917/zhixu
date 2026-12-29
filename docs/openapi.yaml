@@ -41,6 +41,7 @@ paths:
         - 账号与数据
       summary: 微信登录
       operationId: wechatLogin
+      description: 仅提交 wx.login 本次取得的 code。凭证失效或被拒绝返回 401，限流返回 429，微信超时或上游不可用返回 503。重试前需重新调用 wx.login。每次成功签发独立的 7 天会话。
       security: []
       requestBody:
         required: true
@@ -76,6 +77,15 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+        "503":
+          description: 微信登录暂时不可用，错误码 WECHAT_UNAVAILABLE。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /me:
     get:
       tags:
