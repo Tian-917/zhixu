@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "日程",
+  "usingComponents": {
+    "account": "/components/account/index",
+    "course-card": "/components/course-card/index"
+  }
+}

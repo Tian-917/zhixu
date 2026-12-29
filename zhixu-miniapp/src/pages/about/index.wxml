@@ -1,0 +1,8 @@
+<view class="hero">
+  <view class="kicker">ZhiXu</view>
+  <view class="title">知序</view>
+</view>
+<view class="section">为期末复习安排时间</view>
+<view>把课程、日程、试卷和错题放在一起，按自己的节奏复习。</view>
+<view class="section">登录与隐私</view>
+<view>微信登录用于识别你的知序账号。本机保存登录凭证以便下次使用，退出时清除。复习资料仅供本人使用。</view>

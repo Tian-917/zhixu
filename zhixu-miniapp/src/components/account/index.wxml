@@ -1,0 +1,15 @@
+<view class="panel">
+  <t-loading wx:if="{{busy}}" text="正在确认账号…" />
+  <block wx:elif="{{user}}">
+    <view>{{manage ? '已登录知序' : (user.currentSemesterId ? '已选当前学期' : '先设置学期')}}</view>
+    <view class="hint" wx:if="{{manage}}">知序账号 · {{user.id}}</view>
+    <view class="hint" wx:else>{{user.currentSemesterId ? '从日程查看课程与考试安排。' : '课程与考试按学期整理，你可以先逛逛其他页面。'}}</view>
+  </block>
+  <block wx:else>
+    <view>{{error ? '暂时无法登录' : '尚未登录'}}</view>
+    <view class="hint error" wx:if="{{error}}">{{error}}</view>
+    <view class="hint" wx:else>使用微信登录，访问自己的课程和复习资料。</view>
+    <button class="primary" bindtap="login">{{error ? '重试' : '微信登录'}}</button>
+  </block>
+  <button class="quiet" wx:if="{{manage && canLogout}}" bindtap="logout">退出登录</button>
+</view>

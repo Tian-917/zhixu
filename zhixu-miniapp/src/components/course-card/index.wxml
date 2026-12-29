@@ -1,0 +1,9 @@
+<view wx:if="{{course.id}}" class="panel course">
+  <view>{{course.name}}</view>
+  <view wx:if="{{course.teacher}}" class="hint">{{course.teacher}}</view>
+  <view wx:if="{{course.location}}" class="hint">{{course.location}}</view>
+</view>
+<view wx:else class="panel">
+  <view>从一门课开始</view>
+  <view class="hint">设置学期后，就能在这里整理每周的上课时间。</view>
+</view>

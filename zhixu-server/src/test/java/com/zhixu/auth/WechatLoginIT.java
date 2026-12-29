@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -108,6 +109,26 @@ class WechatLoginIT {
 
     private int count(String sql) {
         return jdbc.queryForObject(sql, Integer.class, stub.app);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "zhixu.clientIT", matches = "true")
+    void compiledMiniProgramRestoresRenewsAndSwitchesAccounts() throws Exception {
+        var builder = new ProcessBuilder("node", "../zhixu-miniapp/tests/http.cjs", Integer.toString(port));
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        builder.environment().keySet().removeIf(name -> name.startsWith("ZHIXU_"));
+        var client = builder.start();
+        try {
+            try (var input = client.getOutputStream()) {
+                var codes = String.join("\n", stub.code("client-a"), stub.code("client-a"), stub.code("client-b"));
+                input.write(codes.getBytes(StandardCharsets.UTF_8));
+            }
+            assertTrue(client.waitFor(30, TimeUnit.SECONDS), "Client timed out");
+            assertEquals(0, client.exitValue(), "Client HTTP assertions failed");
+            assertEquals(2, count("SELECT COUNT(*) FROM app_user WHERE appid=?"));
+        } finally {
+            client.destroyForcibly();
+        }
     }
 
     @Test

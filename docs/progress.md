@@ -158,3 +158,25 @@
 
 - 本次未请求真实微信换码，未做真机验收。依赖知序专用 AppID、由后端安全注入的 AppSecret、独立预发布环境、HTTPS 合法域名、可用微信开发者工具和两名体验成员。按[真机清单](auth.md#真机待验)复查冷启动、弱网、多设备、切号缓存及代理和监控脱敏。
 - 下一步第 10 步完成原生小程序请求层和 wx.login 联调、统一处理并发失效及退出清缓存。第 11 步接续学期、建课、课程列表、排课和归档关联校验。后续需落地过期会话清理、登录入口限流与第 22 步账号注销流程。正式发布仍依赖平台主体、类目、备案和部署验收。
+
+
+## 第 10 步 · 小程序基础框架与登录联调 · 2026-12-29
+
+### 完成情况及修改文件
+
+- 独立 Git 根为 `D:/ZhiXu/.local/知序`，起点 `5dd8605` 与知序 GitHub main 一致。指定目录缺失，查阅桌面同名指南及原资料目录 zhixu-docs 的第 10 步，核对已有进度、页面原型和 [OpenAPI](openapi.yaml)。上层校园一站的工作树未改。
+- [原生小程序](../zhixu-miniapp/src/) 沿用第 06 步工程，调整 app.ts、app.json、app.wxss，将占位首页移至 pages/home。新增 bank、practice、schedule、me、about、图标、账号面板和课程卡。五个 Tab 可浏览，未接入的业务页保留引导。已核对原 project.config.json 的 projectname、首页和关于页均为「知序」。
+- [api](../zhixu-miniapp/src/api/) 新增 config、origins 声明、http、session，补充 contracts 的上传类型。支持 wx.login、Bearer、当前用户核验、退出、手动重试、断网、限流及服务错误反馈。缓存按会话隔离，账号变更时旧回调和缓存句柄失效。文件按契约上传，幂等键由调用方提供。本步不改数据库、后端业务接口或 OpenAPI。
+- 前端 package.json、锁文件和 [scripts](../zhixu-miniapp/scripts/) 固定 TDesign 1.12.1、清理输出、按需构建、注入 HTTPS 域名与微信模板样式编译。[客户端测试](../zhixu-miniapp/tests/)、[WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java) 和 [check.ps1](../scripts/check.ps1) 纳入默认及隔离流程。更新 README、architecture、checks、setup、platform、本进度，新增[预览与排障](miniapp.md)。
+
+### 测试与证据
+
+- 在知序根目录执行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13410 -HttpPort 18410`。Node 24.18.0、Java 17、MySQL 8.4.13.1。13 项客户端、20 项后端单元和 MVC、15 项集成、15 项解析样卷通过，无跳过。OpenAPI 56 条路径和 80 个操作校验通过。V1/V2 成功，回滚行数 0，单 JAR 健康 UP。
+- 真实回环 HTTP 和 MySQL 联调使用编译后的会话模块，微信 API 由 Node 适配，微信换码端用第 09 步替身。A 登录、冷启动读 /me、撤销、并发两次 401 仅一次重新登录、再次退出、B 登录和退出通过。另测迟到 401、重复失效、身份不符、A 的迟到响应和缓存写入、断网恢复、429 和 5xx，POST、PUT、DELETE 与上传均未自动重放。
+- 执行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1`，微信开发者工具 2.02.2612020 自带 wcc 和 wcsc 编译 9 份 WXML、1 份 WXS、3 份 WXSS 成功。首次调用漏传 WXS，已补齐。首次组件测试缺少 getApp 测试环境，已修复复验。Node 加载 6 页和 3 个组件通过。体验和正式分别以示例域名执行资源构建及包检查，混入开发域名被拒绝，无测试登录开关。已恢复默认游客构建。
+- 本机证据位于 `.local/step10-final.log`、`.local/mini-compiler/`、`zhixu-server/target/failsafe-reports/com.zhixu.auth.WechatLoginIT.txt` 和 `D:/ZhiXu/.local/step06-tools/zhixu-smoke-1a5d6ca867ac48bbb7460338d0fa2585/`，均不入库。
+
+### 待实测、阻塞和下一步
+
+- 工具 CLI auto 返回服务端口关闭，未调整安全设置，项目列表显示和模拟器整包运行待人工核验。[N1 公众平台实际登记名称](platform.md)及审核状态未知，待本人独立核对。游客配置未注入真实服务域名。真实微信换码、扫码和双账号真机回归需要知序 AppID、服务端私有配置、预发布 HTTPS 合法域名、成员权限和设备。发布还依赖主体、类目、备案及审核。
+- 第 11 步接学期、课程和课表，落实本人数据缓存生命周期。微信 request 类型未列 PATCH，需与课程更新端点确认兼容方案并验证 If-Match。第 16 步落实私有存储、上传后端与限额，当前上传仅做客户端契约测试。离线退出时服务端撤销可能失败，后续验证多设备和会话清理。

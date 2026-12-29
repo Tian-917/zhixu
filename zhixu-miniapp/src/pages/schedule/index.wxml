@@ -1,0 +1,3 @@
+<view class="hero"><view class="kicker">日程</view><view class="title">每周课程</view></view>
+<course-card />
+<account />

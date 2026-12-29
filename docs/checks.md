@@ -10,7 +10,7 @@ Set-Location 知序
 pwsh -NoProfile -File scripts/check.ps1
 ```
 
-默认命令不连数据库。它会清理后端构建目录，执行 Java 编译和 lint、单元及 MockMvc 测试、单 JAR 数量及依赖树比较、JAR 测试类排除及五组启动失败验证、解析样本回归、OpenAPI 引用和示例检查、页面操作与模型字典核对、小程序严格 TypeScript 编译。两个 npm 项目都用锁文件重新安装依赖。任一阶段失败都会退出并返回非零状态。
+默认命令不连数据库。它会清理后端构建目录，执行 Java 编译和 lint、单元及 MockMvc 测试、单 JAR 数量及依赖树比较、JAR 测试类排除及五组启动失败验证、解析样本回归、OpenAPI 引用和示例检查、页面操作与模型字典核对、小程序严格 TypeScript 编译、构建产物和会话测试。加 -MySql 时还通过 Node 运行[编译后的客户端 HTTP 联调](miniapp.md)。两个 npm 项目都用锁文件重新安装依赖。任一阶段失败都会退出并返回非零状态。
 
 ### Windows 全量复验
 

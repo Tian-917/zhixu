@@ -1,0 +1,12 @@
+<view class="hero">
+  <view class="kicker">知序 · 学习手账</view>
+  <view class="title">今天，先学什么？</view>
+</view>
+<account />
+<view class="section">学习入口</view>
+<navigator class="row" open-type="switchTab" url="/pages/schedule/index">
+  <view>查看日程<view class="hint">课表、待办和考试安排</view></view>
+</navigator>
+<navigator class="row" open-type="switchTab" url="/pages/bank/index">
+  <view>我的题库<view class="hint">按课程整理复习卷</view></view>
+</navigator>

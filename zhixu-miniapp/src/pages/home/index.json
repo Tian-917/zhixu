@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "知序",
+  "usingComponents": {
+    "account": "/components/account/index"
+  }
+}

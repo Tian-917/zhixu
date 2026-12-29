@@ -6,4 +6,5 @@
 - [微信小程序](zhixu-miniapp/project.config.json)
 - [持续检查与隔离测试](docs/checks.md)
 - [微信登录与双账号验收](docs/auth.md)
+- [小程序构建与真机预览](docs/miniapp.md)
 - [开发进度](docs/progress.md)
