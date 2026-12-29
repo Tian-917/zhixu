@@ -3,7 +3,8 @@ param(
     [string] $MySqlHome,
     [string] $ScratchRoot = [IO.Path]::GetTempPath(),
     [int] $DbPort = 13306,
-    [int] $HttpPort = 18080
+    [int] $HttpPort = 18080,
+    [switch] $Full
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,17 +87,26 @@ password=$rootPassword
     Assert-ExitCode 'Empty database check'
 
     $env:ZHIXU_DB_PORT = $DbPort.ToString()
-    $env:ZHIXU_SMOKE_DB_USER = 'zhixu_smoke'
+    $env:SPRING_PROFILES_ACTIVE = 'test'
     $env:ZHIXU_SMOKE_DB_PASSWORD = $smokePassword
-    & .\mvnw.cmd -B -ntp -f zhixu-server/pom.xml -Pmysql-smoke verify
+    if ($Full) {
+        & "$PSScriptRoot/check.ps1" -MySql
+    } else {
+        & .\mvnw.cmd -B -ntp -f zhixu-server/pom.xml -Pmysql-smoke verify
+    }
     Assert-ExitCode 'Maven integration test'
 
-    $env:SPRING_PROFILES_ACTIVE = 'dev'
-    $env:ZHIXU_HTTP_PORT = $HttpPort.ToString()
-    $env:ZHIXU_DB_URL = "jdbc:mysql://127.0.0.1:$DbPort/zhixu?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC"
-    $env:ZHIXU_DB_USER = 'zhixu'
-    $env:ZHIXU_DB_PASSWORD = $devPassword
-    $java = Start-Process -FilePath 'java.exe' -ArgumentList @(
+    # Keep inherited Spring and JVM settings away from the packaged smoke process.
+    $childEnvironment = @{}
+    Get-ChildItem Env: | Where-Object Name -Match '^(SPRING_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$|ZHIXU_SMOKE_)' |
+        ForEach-Object { $childEnvironment[$_.Name] = $null }
+    $childEnvironment.SPRING_PROFILES_ACTIVE = 'dev'
+    $childEnvironment.SPRING_CONFIG_LOCATION = 'classpath:/'
+    $childEnvironment.ZHIXU_HTTP_PORT = $HttpPort.ToString()
+    $childEnvironment.ZHIXU_DB_URL = "jdbc:mysql://127.0.0.1:$DbPort/zhixu?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC"
+    $childEnvironment.ZHIXU_DB_USER = 'zhixu'
+    $childEnvironment.ZHIXU_DB_PASSWORD = $devPassword
+    $java = Start-Process -FilePath 'java.exe' -Environment $childEnvironment -ArgumentList @(
         '-jar', 'zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar'
     ) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run 'server.log') `
         -RedirectStandardError (Join-Path $run 'server.err.log')
@@ -108,7 +118,11 @@ password=$rootPassword
             $false
         }
     } 'Zhixu'
-    Invoke-RestMethod -Uri $healthUrl | ConvertTo-Json -Compress
+    $probe = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 3 -ResponseHeadersVariable headers
+    if (@($probe.PSObject.Properties).Count -ne 1 -or $probe.status -ne 'UP' -or !$headers['X-Request-Id']) {
+        throw 'Expected only status=UP and the X-Request-Id header'
+    }
+    $probe | ConvertTo-Json -Compress
 
     & "$bin/mysql.exe" "--defaults-extra-file=$clientFile" --batch --execute="
         SELECT version, success FROM zhixu.flyway_schema_history;

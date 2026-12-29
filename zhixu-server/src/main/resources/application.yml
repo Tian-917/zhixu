@@ -1,10 +1,15 @@
 spring:
   application:
     name: zhixu
+  profiles:
+    default: prod
+  jackson:
+    time-zone: UTC
   datasource:
-    url: ${ZHIXU_DB_URL}
-    username: ${ZHIXU_DB_USER}
-    password: ${ZHIXU_DB_PASSWORD}
+    hikari:
+      connection-init-sql: "SET time_zone = '+00:00'"
+      data-source-properties:
+        connectionTimeZone: UTC
   flyway:
     encoding: UTF-8
     clean-disabled: true
@@ -12,8 +17,18 @@ spring:
 management:
   endpoints:
     web:
+      discovery:
+        enabled: false
       exposure:
         include: health
   endpoint:
     health:
       show-details: never
+      show-components: never
+      probes:
+        enabled: false
+  health:
+    defaults:
+      enabled: false
+    ping:
+      enabled: true

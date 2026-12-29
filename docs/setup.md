@@ -17,9 +17,11 @@ Git 根目录使用 `知序`。本次检出位于 `D:\ZhiXu\.local\知序`。仓
 
 已安装工具的原始安装器来源未留档，表中的链接用于复装。锁和环境变量说明见 [版本基线](architecture.md)。
 
+第 08 步起，健康探针只返回状态。当前一键命令见[持续检查与隔离测试](checks.md)。
+
 ## Windows PowerShell 实际命令
 
-在仓库根目录运行。命令用 PowerShell 7，Maven 的 `-D...` 参数以一个完整字符串传入。
+在仓库根目录运行。命令用 PowerShell 7.4 以上版本，Maven 的 `-D...` 参数以一个完整字符串传入。
 
 ```powershell
 Set-Location -LiteralPath 'D:\ZhiXu\.local\知序'
@@ -37,7 +39,7 @@ pwsh -NoProfile -File scripts/smoke-windows.ps1 -MySqlHome 'D:/ZhiXu/.local/step
 
 冒烟脚本在 ASCII 临时目录初始化一个回环监听的独立 MySQL，并新建 `zhixu` 和 `zhixu_smoke`。它通过 MySQL 客户端核对初始表数为 0，执行 `mvnw.cmd -B -ntp -f zhixu-server/pom.xml -Pmysql-smoke verify`，并以 `java -jar` 启动同一 JAR。首次用中文数据目录时，原生 MySQL 后台进程退出且未生成日志。改用 ASCII 数据目录后复验，应用源码、Maven 构建和小程序构建仍在中文检出中。脚本生成随机临时凭据并在退出时回收进程。默认端口为 13306 和 18080，冲突时可通过 `-DbPort`、`-HttpPort` 指定空闲端口。
 
-本次输出为空库表数 `0`，两套库的 `flyway_schema_history` 均为 V1 成功，回滚后探针表行数 `0`，以及 `{"groups":["liveness","readiness"],"status":"UP"}`。探针在事务中实际写入并读取「知序」，抛出异常后用 JDBC 在事务外复查。JUnit 明细见 `zhixu-server/target/failsafe-reports/`，其他日志由脚本打印实际路径。
+第 06 步的历史输出为空库表数 `0`，两套库的 `flyway_schema_history` 均为 V1 成功，回滚后探针表行数 `0`，以及 `{"groups":["liveness","readiness"],"status":"UP"}`。探针在事务中实际写入并读取「知序」，抛出异常后用 JDBC 在事务外复查。JUnit 明细见 `zhixu-server/target/failsafe-reports/`，其他日志由脚本打印实际路径。
 
 IDEA 用 **Open** 打开仓库根目录，确认 Maven 已关联 `zhixu-server/pom.xml`，项目与 Maven 运行 JDK 选 Java 17。重开项目，对照窗口及 **Recent Projects** 中的「知序」。微信开发者工具导入 `zhixu-miniapp` 根目录并使用项目配置中指向的 `dist/`。首次本地导入可用游客模式；真实 AppID 由知序项目管理员配置，后续验证预览与真机。IDEA 与微信项目名称已按配置核对，软件界面仍需核对。
 

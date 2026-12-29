@@ -111,3 +111,25 @@
 - 第 08 步实现统一校验与错误映射、请求号、修订号、幂等记录、日志脱敏及 CI 契约检查。第 09 步接入知序专用 AppID、真实微信换码与会话。各业务模块实现后继续验证 HTTP 级双账号权限、并发交卷、个人数据清理及真机行为。
 - 第 11–13 步验证旧课表课程归并和课次展开、旧考试补关联、重复待办转换及匿名迁移。第 15–17 步接入私有存储、文件与结构限额、任务租约与清理，并扩充复杂中文样卷。
 - 正式发布仍依赖个人主体、知序名称、服务类目、备案、HTTPS 合法域名、Linux 2 核 2 GB 容量和备份恢复实测。
+
+## 第 08 步 · 后端公共能力与持续检查 · 2026-12-29
+
+### 完成情况与修改文件
+
+- 指定的 `zhixu-docs/` 缺失，查阅桌面两份同名指南、进度及第 07 步契约。沿用 `D:/ZhiXu/.local/知序` 独立检出，起点 `6ac2715` 与 GitHub 知序 main 一致。上层校园一站源码和已有工作区改动保持原状。
+- [后端](../zhixu-server/pom.xml)与 `dependencies.lock` 加入 Bean Validation、编译 lint。新增 [common/web](../zhixu-server/src/main/java/com/zhixu/common/web/) 的 ApiError、ApiExceptionHandler、RequestTraceFilter、PageQuery、PageResolver、Revision，统一异常响应、UUID 请求号、分页和强 ETag 校验。新增 `common/IdempotentCreation` 复用 V2 表，在同一事务内去重，暂定 24 小时重放窗口。V1 和 V2 未修改。
+- [配置](../zhixu-server/src/main/java/com/zhixu/config/) 的 StartupChecks、TimeConfiguration 与 [资源目录](../zhixu-server/src/main/resources/) 的 Spring 初始化器注册、application 三份配置、logback-spring.xml 和 `common/SafeLog` 实现分环境启动、UTC 会话、上海教学日历、最小存活探针和固定日志字段。
+- [测试目录](../zhixu-server/src/test/java/com/zhixu/) 的 IsolatedDatabase、IsolatedDatabaseTest、StartupChecksTest、WebContractTest、DatabaseSmokeIT、HttpSmokeIT 及测试用 `META-INF/spring.factories` 覆盖配置、MVC、真实 HTTP 和数据库隔离。测试只允许回环地址、固定测试账号和库名，拒绝独立 Flyway 连接覆盖。未接入线上库。
+- [默认检查](../scripts/check.ps1)、[生产启动断言](../scripts/check-production.mjs)、[契约校验及 npm 锁](../scripts/contract/)、[Windows 全量检查](../scripts/smoke-windows.ps1) 与 [Actions 示例](../.github/workflows/check.yml) 串联构建、静态检查和回归。更新 README、[安装说明](setup.md)，新增[干净检出命令及手工验收](checks.md)。
+
+### 测试与验证依据
+
+- 通过 `git checkout-index --all` 从暂存内容导出无构建产物的源码副本。Java 17、Maven Wrapper 3.9.14、Node 24.18.0、PowerShell 7.6.9 下执行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full`，使用本机 MySQL 8.4.13.1 独立实例、端口 13408 和 18408。20 项单元及 MVC、7 项集成及 15 项解析样卷测试全部通过，无跳过。空库表数 0，两套临时库 V1、V2 成功，回滚后探针行数 0。
+- 实测空值、空正文、非法 JSON 和超大分页返回 400 `VALIDATION_ERROR`，非法游标返回 400 `INVALID_CURSOR`。未捕获异常返回 500 `INTERNAL_ERROR`，响应头、正文和日志请求号一致，未发现令牌、查询值、异常正文等测试标记。空配置及部分配置运行 prod JAR 均非零退出，输出所缺配置名，未输出标记密码。
+- 健康响应仅 `{"status":"UP"}`，管理目录、组件及敏感端点返回 404。首次脚本对响应类型的判断误报，调整 PowerShell 解析后全量复验通过。单业务 JAR、依赖树、Java lint、严格 TypeScript 编译均通过。OpenAPI 校验覆盖 56 个路径、80 个操作、53 个不同示例、63 个原型操作和 27 张表。CI YAML 解析及 Bash 语法检查通过。
+- 主检出额外尝试离线检查时 npm 缓存缺少 yaml，按文档执行 `pwsh -NoProfile -File scripts/check.ps1` 联网复验通过，记录为 `.local/step08-default.log`。本机全量日志为 `D:/ZhiXu/.local/知序/.local/step08-clean.log`。JUnit 明细位于同级 `verify-step08/zhixu-server/target/{surefire-reports,failsafe-reports}/` 和 `verify-step08/experiments/exam-parser/target/surefire-reports/`。Windows JAR 日志在 `D:/ZhiXu/.local/step06-tools/zhixu-smoke-d5b655616c1343af8d0d0fc6a919be65/`。证据目录均未提交。
+
+### 遗留问题、依赖与下一步
+
+- 默认检查首次安装需要 Maven 和 npm 网络或完整缓存。当前 Windows 没有 Docker CLI，Linux Compose 及托管工作流需在对应环境复验。存活探针只反映进程状态。生产库 TLS、备份恢复和 2 核 2 GB 容量仍待验证。
+- 第 09 步接入知序专用 AppID 和服务端私有配置，完成微信换码、可撤销会话及真实双用户 HTTP 隔离。业务模块逐步接入本人资源复核、游标绑定、条件更新、过期幂等记录清理和并发交卷。第 10 步依赖微信开发者工具与真机。正式上线仍依赖个人主体、服务类目、备案和 HTTPS 合法域名。

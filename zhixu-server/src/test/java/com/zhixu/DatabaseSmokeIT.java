@@ -1,5 +1,9 @@
 package com.zhixu;
 
+import com.zhixu.common.IdempotentCreation;
+import com.zhixu.common.web.ApiError;
+import org.springframework.test.context.ActiveProfiles;
+
 import java.sql.SQLException;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -24,12 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-        "spring.datasource.url=jdbc:mysql://127.0.0.1:${ZHIXU_DB_PORT:13306}/zhixu_smoke"
-                + "?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC",
-        "spring.datasource.username=${ZHIXU_SMOKE_DB_USER:zhixu_smoke}",
-        "spring.datasource.password=${ZHIXU_SMOKE_DB_PASSWORD}"
-})
+@ActiveProfiles("test")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Import(DatabaseSmokeIT.MapperConfiguration.class)
 class DatabaseSmokeIT {
     @Autowired
@@ -45,6 +45,7 @@ class DatabaseSmokeIT {
     void migratesSchemaAndRollsBackMyBatisWrite() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(1, jdbc.queryForObject("SELECT 1", Integer.class));
+        assertEquals("+00:00", jdbc.queryForObject("SELECT @@session.time_zone", String.class));
         assertEquals("zhixu_smoke", jdbc.queryForObject("SELECT DATABASE()", String.class));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' AND success = 1",
@@ -301,6 +302,24 @@ class DatabaseSmokeIT {
         assertEquals(index, plan.get("key"), plan::toString);
         assertFalse(String.valueOf(plan.get("Extra")).contains("filesort"), plan::toString);
         System.out.printf("Pagination EXPLAIN: %s, type=%s, Extra=%s%n", index, plan.get("type"), plan.get("Extra"));
+    }
+
+    @Autowired
+    private IdempotentCreation creation;
+
+    @Test
+    @Transactional
+    void replaysCreationOnlyWithinOwnerAndSameInput() {
+        var jdbc = new JdbcTemplate(dataSource);
+        seedLibrary(jdbc);
+        String key = "example-create-001";
+        assertEquals(121L, creation.create(101, "course", key, "111/math", () -> 121));
+        assertEquals(121L, creation.create(101, "course", key, "111/math", () -> {
+            throw new AssertionError("replayed insert");
+        }));
+        assertEquals(122L, creation.create(102, "course", key, "112/math", () -> 122));
+        assertEquals(ApiError.IDEMPOTENCY_CONFLICT, assertThrows(ApiError.Failure.class,
+                () -> creation.create(101, "course", key, "111/other", () -> 123)).error());
     }
 
     @TestConfiguration(proxyBeanMethods = false)

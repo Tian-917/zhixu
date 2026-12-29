@@ -15,7 +15,6 @@ com.zhixu:zhixu-server:jar:0.1.0-SNAPSHOT
 |  |  +- org.springframework.boot:spring-boot-starter-tomcat-runtime:jar:4.2.0:compile
 |  |  |  +- org.springframework.boot:spring-boot-web-server:jar:4.2.0:compile
 |  |  |  +- org.apache.tomcat.embed:tomcat-embed-core:jar:11.0.27:compile
-|  |  |  +- org.apache.tomcat.embed:tomcat-embed-el:jar:11.0.27:compile
 |  |  |  \- org.apache.tomcat.embed:tomcat-embed-websocket:jar:11.0.27:compile
 |  |  \- org.springframework.boot:spring-boot-tomcat:jar:4.2.0:compile
 |  +- org.springframework.boot:spring-boot-http-converter:jar:4.2.0:compile
@@ -41,6 +40,13 @@ com.zhixu:zhixu-server:jar:0.1.0-SNAPSHOT
 |  \- io.micrometer:micrometer-jakarta9:jar:1.18.0:compile
 |     \- io.micrometer:micrometer-core:jar:1.18.0:compile
 |        \- org.hdrhistogram:HdrHistogram:jar:2.2.2:runtime
++- org.springframework.boot:spring-boot-starter-validation:jar:4.2.0:compile
+|  \- org.springframework.boot:spring-boot-validation:jar:4.2.0:compile
+|     +- org.apache.tomcat.embed:tomcat-embed-el:jar:11.0.27:compile
+|     \- org.hibernate.validator:hibernate-validator:jar:9.1.6.Final:compile
+|        +- jakarta.validation:jakarta.validation-api:jar:3.1.1:compile
+|        +- org.jboss.logging:jboss-logging:jar:3.6.3.Final:compile
+|        \- com.fasterxml:classmate:jar:1.8.0:compile
 +- com.baomidou:mybatis-plus-spring-boot4-starter:jar:3.5.19:compile
 |  +- com.baomidou:mybatis-plus:jar:3.5.19:compile
 |  |  +- com.baomidou:mybatis-plus-core:jar:3.5.19:compile

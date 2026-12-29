@@ -4,4 +4,5 @@
 
 - [后端](zhixu-server/pom.xml)
 - [微信小程序](zhixu-miniapp/project.config.json)
+- [持续检查与隔离测试](docs/checks.md)
 - [开发进度](docs/progress.md)

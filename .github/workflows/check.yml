@@ -1,0 +1,33 @@
+name: ZhiXu checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: zhixu-miniapp/.node-version
+      - name: Verify against a disposable MySQL instance
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ZHIXU_DB_NAME=zhixu_smoke ZHIXU_DB_USER=zhixu_smoke ZHIXU_DB_PORT=13307
+          export ZHIXU_DB_PASSWORD="$(openssl rand -hex 24)"
+          export ZHIXU_DB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          export ZHIXU_SMOKE_DB_PASSWORD="$ZHIXU_DB_PASSWORD"
+          compose=(docker compose -p "zhixu-ci-$GITHUB_RUN_ID" -f deploy/compose.dev.yml)
+          trap '"${compose[@]}" down -v' EXIT
+          "${compose[@]}" up -d --wait --wait-timeout 120
+          env -u ZHIXU_DB_PASSWORD -u ZHIXU_DB_ROOT_PASSWORD -u ZHIXU_DB_USER pwsh -NoProfile -File scripts/check.ps1 -MySql

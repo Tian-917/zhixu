@@ -6,3 +6,4 @@ spring:
   datasource:
     url: ${ZHIXU_DB_URL:jdbc:mysql://127.0.0.1:13306/zhixu?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC}
     username: ${ZHIXU_DB_USER:zhixu}
+    password: ${ZHIXU_DB_PASSWORD}

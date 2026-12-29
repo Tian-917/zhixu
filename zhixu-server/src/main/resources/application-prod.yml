@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${ZHIXU_DB_URL}
+    username: ${ZHIXU_DB_USER}
+    password: ${ZHIXU_DB_PASSWORD}
