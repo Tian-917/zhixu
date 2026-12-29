@@ -133,3 +133,7 @@
 
 - 默认检查首次安装需要 Maven 和 npm 网络或完整缓存。当前 Windows 没有 Docker CLI，Linux Compose 及托管工作流需在对应环境复验。存活探针只反映进程状态。生产库 TLS、备份恢复和 2 核 2 GB 容量仍待验证。
 - 第 09 步接入知序专用 AppID 和服务端私有配置，完成微信换码、可撤销会话及真实双用户 HTTP 隔离。业务模块逐步接入本人资源复核、游标绑定、条件更新、过期幂等记录清理和并发交卷。第 10 步依赖微信开发者工具与真机。正式上线仍依赖个人主体、服务类目、备案和 HTTPS 合法域名。
+
+### 推送后 CI 复核
+
+- [首轮运行](https://github.com/Tian-917/zhixu/actions/runs/52471863657) 在拉取第 06 步固定的 MySQL 清单时返回 not found，尚未进入测试。更新 [Compose](../deploy/compose.dev.yml) 的镜像索引摘要，保留 MySQL 8.4.13.1。向 Docker 官方 Registry 按摘要读取索引，SHA-256 与配置一致，Linux amd64 版本为 8.4.13.1，子清单请求返回 200。重跑结果见 [Actions](https://github.com/Tian-917/zhixu/actions/workflows/check.yml)。
