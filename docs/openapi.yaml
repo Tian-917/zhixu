@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: 知序首发 API
-  version: 1.0.0
+  version: 1.1.0
   description: |-
-    第 07 步接口契约。路径使用同源 /api/v1，数据只向本人开放。
+    第 07 步接口契约，第 11 步补齐课表操作。路径使用同源 /api/v1，数据只向本人开放。
     默认使用 Bearer 会话。所有响应带 X-Request-Id。所有 ID 用十进制字符串，时间点用 UTC RFC 3339，纯日期和节次按 Asia/Shanghai。
     PATCH 中省略字段保留原值，显式 null 只用于 schema 允许的清空字段。集合返回空数组，列表到末页时 nextCursor 为 null。
     游标绑定本人、过滤条件和排序，失效时回到第一页。关联项不存在或不属于本人一律 404。
@@ -495,6 +495,7 @@ paths:
     post:
       tags:
         - 学期与课表
+      description: 首日为周一，节次从 1 连续递增，按顺序提交。开始早于结束，节间允许相接。创建后使用当前学期接口选中。
       summary: 创建学期与节次
       operationId: createSemester
       parameters:
@@ -585,7 +586,7 @@ paths:
     patch:
       tags:
         - 学期与课表
-      summary: 更新学期与节次
+      summary: 更新学期与节次或切换归档状态
       operationId: updateSemester
       description: slots 提供时全量替换；若删除已引用节次、缩短周数使现存课次失效，返回 409。
       parameters:
@@ -627,6 +628,85 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 学期与课表
+      summary: 微信兼容更新，字段语义同 PATCH。更新学期与节次或切换归档状态
+      operationId: putSemester
+      description: slots 提供时全量替换；若删除已引用节次、缩短周数使现存课次失效，返回 409。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SemesterPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Semester"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 学期与课表
+      summary: 删除无关联学期，有关联时归档
+      operationId: deleteSemester
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: 返回删除或归档结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Removal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
   /timetable:
     get:
       tags:
@@ -636,6 +716,13 @@ paths:
       description: semesterId 缺省使用当前学期，无当前学期返回 404 NO_CURRENT_SEMESTER；超出教学周返回 422 OUTSIDE_TEACHING_WEEKS。按单双周过滤并标记同日节次重叠。
       parameters:
         - $ref: "#/components/parameters/SemesterId"
+        - name: date
+          in: query
+          description: 上海校历日期，与 week 互斥。均省略时取上海今天。
+          schema:
+            type: string
+            format: date
+          example: "2027-03-08"
         - name: week
           in: query
           description: 从首个教学周开始计数。省略时按上海日期算本周。
@@ -659,6 +746,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
         "429":
@@ -675,7 +764,7 @@ paths:
         - $ref: "#/components/parameters/SemesterId"
         - name: status
           in: query
-          description: 默认 ACTIVE。
+          description: 默认 ACTIVE。ARCHIVED 含课程自身或所属学期已归档的记录。
           schema:
             type: string
             enum:
@@ -856,6 +945,87 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 课程
+      summary: 微信兼容更新，字段语义同 PATCH。编辑、归档或恢复课程
+      operationId: putCourse
+      description: 归档保留课程下已有历史和进行中练习，阻止新增活动关联。恢复课程保留各子资源自己的归档状态。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CoursePatch"
+            example:
+              archived: true
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 课程
+      summary: 删除无关联课程，有关联时归档
+      operationId: deleteCourse
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: 返回删除或归档结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Removal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
   /courses/{id}/summary:
     get:
       tags:
@@ -891,9 +1061,39 @@ paths:
         "500":
           $ref: "#/components/responses/Unexpected"
   /courses/{id}/schedules:
+    get:
+      tags:
+        - 学期与课表
+      summary: 分页查询课程下所有时段，含归档历史
+      operationId: listSchedules
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchedulePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
     post:
       tags:
         - 学期与课表
+      description: 闭区间节次、周次均须在学期内，并至少有一个符合单双周要求的周次。允许重叠，按实际出现的周次标记冲突。
       summary: 增加课程排课
       operationId: createSchedule
       parameters:
@@ -979,6 +1179,50 @@ paths:
         - 学期与课表
       summary: 修改排课
       operationId: updateSchedule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchedulePatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Schedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 学期与课表
+      summary: 微信兼容更新，字段语义同 PATCH。修改排课
+      operationId: putSchedule
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -4167,6 +4411,10 @@ components:
         - onDate
         - startsAt
         - endsAt
+        - startSlot
+        - endSlot
+        - teacher
+        - color
         - courseName
         - location
         - conflictScheduleIds
@@ -4184,6 +4432,10 @@ components:
         endsAt:
           type: string
           pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        startSlot: { type: integer, minimum: 1, maximum: 30 }
+        endSlot: { type: integer, minimum: 1, maximum: 30 }
+        teacher: { type: [string, "null"], maxLength: 100 }
+        color: { type: [string, "null"], pattern: "^#[0-9A-Fa-f]{6}$" }
         courseName:
           type: string
           minLength: 1
@@ -5845,6 +6097,7 @@ components:
         - slots
         - id
         - isCurrent
+        - archived
         - revision
       properties:
         name:
@@ -5866,6 +6119,8 @@ components:
           minItems: 1
         id:
           $ref: "#/components/schemas/Id"
+        archived:
+          type: boolean
         isCurrent:
           type: boolean
         revision:
@@ -6464,6 +6719,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        archived:
+          type: boolean
         name:
           type: string
           minLength: 1
@@ -6724,6 +6981,32 @@ components:
               minLength: 1
               maxLength: 2048
             - type: "null"
+    SchedulePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Schedule"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    Removal:
+      type: object
+      additionalProperties: false
+      required: [archived]
+      properties:
+        archived:
+          type: boolean
+          description: true 表示因有关联转为可恢复归档，false 表示已删除。
     TodoPage:
       type: object
       additionalProperties: false

@@ -1,3 +1,49 @@
-<view class="hero"><view class="kicker">日程</view><view class="title">每周课程</view></view>
-<course-card />
-<account />
+<view class="hero">
+  <view class="kicker">{{term ? term.name : '日程'}}</view>
+  <view class="title">{{week ? '第 ' + week + ' 周' : '每周课程'}}</view>
+  <view wx:if="{{term}}" class="calendar">{{term.firstMonday}} 开学 · 共 {{term.totalWeeks}} 周</view>
+</view>
+<block wx:if="{{!signed}}"><course-card /><account /></block>
+<block wx:else>
+  <view class="bar section">周课表<navigator class="link" url="/pages/semester/index">学期设置与切换 ›</navigator></view>
+  <view class="panel" wx:if="{{message}}"><view class="error">{{message}}</view><button class="quiet" bindtap="load">重新加载</button></view>
+  <view class="panel" wx:elif="{{!term && !loading}}">
+    还没有当前学期
+    <navigator class="primary" url="/pages/semester/index">去设置学期</navigator>
+  </view>
+  <block wx:if="{{term}}">
+    <picker mode="date" value="{{date}}" bindchange="pick" disabled="{{loading}}">
+      <view class="choice bar">{{date}}<text class="link">按日期跳转 ▾</text></view>
+    </picker>
+    <view class="actions">
+      <button class="quiet" disabled="{{loading || week <= 1}}" data-days="-7" bindtap="shift">上一周</button>
+      <button class="quiet" disabled="{{loading}}" bindtap="now">今天</button>
+      <button class="quiet" disabled="{{loading || !week || week >= term.totalWeeks}}" data-days="7" bindtap="shift">下一周</button>
+    </view>
+    <view class="panel" wx:if="{{outside}}">所选日期不在本学期教学周内。<button class="quiet" bindtap="first">查看第 1 周</button></view>
+    <view class="panel" wx:if="{{week}}">
+      <view wx:for="{{days}}" wx:key="date" wx:for-item="day" class="day">
+        <view class="{{day.date === today ? 'current' : ''}}">{{day.name}}<view class="hint">{{day.shortDate}}</view></view>
+        <view>
+          <view class="hint" wx:if="{{!day.lessons.length}}">无课</view>
+          <navigator wx:for="{{day.lessons}}" wx:key="scheduleId" class="lesson" style="border-color:{{item.color || '#176955'}}"
+            url="/pages/course/index?id={{item.courseId}}">
+            <view class="hint">{{item.startSlot}}–{{item.endSlot}} 节 · {{item.startsAt}}–{{item.endsAt}}</view>
+            <view>{{item.courseName}}</view>
+            <view class="hint">{{item.location || '地点待定'}}　{{item.teacher || ''}}</view>
+            <view wx:if="{{item.conflictScheduleIds.length}}" class="warning" catchtap="conflict" data-lesson="{{item}}">时段冲突 · 查看详情 ›</view>
+          </navigator>
+        </view>
+      </view>
+    </view>
+    <view class="section bar">本学期课程<navigator class="link" url="/pages/course/index?semesterId={{term.id}}">＋ 新建课程</navigator></view>
+    <view class="hint" wx:if="{{!courses.length && !loading}}">可先建课，稍后再添加上课时段。</view>
+    <view class="link" wx:if="{{courses.length}}" bindtap="toggle">{{history ? '收起归档课程' : '显示归档课程'}}</view>
+    <block wx:for="{{courses}}" wx:key="id">
+      <navigator wx:if="{{!item.archivedAt || history}}" url="/pages/course/index?id={{item.id}}">
+        <course-card course="{{item}}" />
+      </navigator>
+    </block>
+  </block>
+  <view class="hint" wx:if="{{loading}}">正在读取日程…</view>
+</block>

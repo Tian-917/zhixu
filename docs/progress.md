@@ -180,3 +180,26 @@
 
 - 工具 CLI auto 返回服务端口关闭，未调整安全设置，项目列表显示和模拟器整包运行待人工核验。[N1 公众平台实际登记名称](platform.md)及审核状态未知，待本人独立核对。游客配置未注入真实服务域名。真实微信换码、扫码和双账号真机回归需要知序 AppID、服务端私有配置、预发布 HTTPS 合法域名、成员权限和设备。发布还依赖主体、类目、备案及审核。
 - 第 11 步接学期、课程和课表，落实本人数据缓存生命周期。微信 request 类型未列 PATCH，需与课程更新端点确认兼容方案并验证 If-Match。第 16 步落实私有存储、上传后端与限额，当前上传仅做客户端契约测试。离线退出时服务端撤销可能失败，后续验证多设备和会话清理。
+
+## 第 11 步 · 学期、课程与课程表 · 2026-12-29
+
+### 完成情况与修改文件
+
+- 在独立检出 `D:/ZhiXu/.local/知序` 继续第 10 步。开发前工作树干净，GitHub `Tian-917/zhixu` 的 main 与本地均为 `86ed158`。指定的 `zhixu-docs/` 缺失，沿用桌面两份同名指南。未改动上层校园一站的代码或未提交文件。
+- [后端课程包](../zhixu-server/src/main/java/com/zhixu/course/) 扩展原 CourseController、CourseService，新增 SemesterController、SemesterService、ScheduleController、ScheduleService 和 AcademicSupport。补齐学期、课程、课次增删改查、当前学期切换、节次模板、分页和按周或校历日期查询。扩展公共 IdempotentCreation 和 ApiError。创建按幂等键重放，编辑及删除校验本人和 If-Match。微信使用 PUT，原 PATCH 保留。
+- 追加 [V3 学期归档](../zhixu-server/src/main/resources/db/migration/V3__semester_archive.sql)，保留 V1、V2。删除空学期同时清理节次模板，有课程时转归档。无引用课程允许删除，有排课、试卷等引用时转归档，保留关联和各子项状态。调整学期不能截断已有排课，包括归档课程的排课。
+- [小程序源码](../zhixu-miniapp/src/) 更新 app.json、app.wxss、api 下的 contracts、http、session 与新增 academic，更新 course-card、home、schedule、me，新增 semester、course。日程 Tab 直接展示七天课表，可跳转日期、切周、查看冲突、管理课程和多时段。首页按账号和上海日期缓存今日课 30 秒。写请求结束后使缓存失效，旧请求不能回填旧结果。
+- 更新 [OpenAPI](openapi.yaml)、[模型](model.md)、[页面](pages.md)、[小程序联调与正常、异常复现步骤](miniapp.md#第-11-步--学期课程与课表复验) 和本进度。测试改动为 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java) 及 [前端测试目录](../zhixu-miniapp/tests/) 的 http.cjs、academic-http.cjs、calendar.test.cjs、package.test.cjs。
+
+### 测试与回归证据
+
+- 在知序 Git 根目录使用 Java 17、Node 24.18.0、MySQL 8.4.13.1，npm 使用本地缓存。运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13411 -HttpPort 18411`。18 项客户端、20 项后端单元与 MVC、16 项集成、15 项解析样卷共 69 项通过，零跳过。两套空库成功执行 V1–V3，事务回滚探针 0 行，单业务 JAR 健康 UP。Java lint、依赖锁、生产配置拒绝、严格 TypeScript 构建、OpenAPI 56 条路径 86 个操作与 53 个不同示例检查通过。
+- `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 通过，编译 12 份 WXML/WXS 和 5 份 WXSS。微信换码使用测试替身，Node 适配微信 API，编译后的请求层和日程页面逻辑连接真实回环 HTTP 与 MySQL。
+- 正常用例以 2027-03-01 为首周周一。03-08 页面和接口均为第 2 周，周一只显示双周实验，周末课保留。02-28 和三周学期结束后的 03-22 返回 422，页面清空旧课表并显示提示。同课多时段、时间相接、相邻节次、重叠双方 ID、同节异单双周、地点覆盖及切换学期均通过。
+- 异常用例覆盖仅第 2 周却选单周、无效周次、节次倒置或超出模板、模板重叠、缩短学期、删除已引用节次。重放创建、资源已删后重放、过期版本、跨账号读写与游标隔离通过。真实试卷外键阻止课程删除，转为归档并恢复后原卷仍在。课程、节次及排课修改后首页立即刷新，迟到读取不会污染缓存。既有登录续期、退出、上传请求、公共异常、会话隔离及解析样卷回归通过。
+- 本机证据为 `.local/step11-final.log`、`.local/mini-compiler/`、`zhixu-server/target/{surefire-reports,failsafe-reports}/` 及 `D:/ZhiXu/.local/step06-tools/zhixu-smoke-982e051bf3b04d9a8dda346add17bbac/`。临时数据库、日志和编译产物未提交。
+
+### 待实测、遗留与下一步
+
+- 尚未在微信开发者工具模拟器或真机完成整页交互与真实换码验收。需知序专用 AppID、预发布 HTTPS 合法域名、服务端微信私有配置及体验成员权限。重点复查日期时间控件、窄屏、真机 PUT 与 If-Match、弱网重试和跨设备刷新。其他设备的修改待 30 秒缓存到期后重进首页可见。
+- 旧校园一站匿名数据的课程归并、课次展开与导入仍待迁移流程验证。建卷页面待第 14 步，当前以隔离库试卷验证历史保留。下一步第 12 步「待办与复习任务」，复用本人归属和归档校验，覆盖重复实例去重与完成、撤销。

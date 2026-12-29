@@ -1,3 +1,4 @@
 <view class="title">我的账号</view>
 <account manage="{{true}}" />
+<navigator wx:if="{{signed}}" class="row" url="/pages/semester/index">学期设置</navigator>
 <navigator class="row" url="/pages/about/index">关于知序</navigator>

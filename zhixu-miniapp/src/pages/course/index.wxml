@@ -1,0 +1,49 @@
+<view class="kicker link" wx:if="{{term}}">{{term.name}} · {{term.totalWeeks}} 周</view>
+<view wx:if="{{!busy && !term && !error}}" class="panel">请先设置学期<navigator class="primary" url="/pages/semester/index">学期设置</navigator></view>
+<view wx:if="{{term && editing}}" class="panel">
+  <view class="bar">{{course ? '编辑课程' : '新建课程'}}<text wx:if="{{course}}" class="link" bindtap="refresh">取消</text></view>
+  <text class="field">课程名称</text><input value="{{form.name}}" data-field="form.name" bindinput="input" maxlength="100" placeholder="例如 高等数学"/>
+  <text class="field">教师</text><input value="{{form.teacher}}" data-field="form.teacher" bindinput="input" maxlength="100" placeholder="选填"/>
+  <text class="field">默认地点</text><input value="{{form.location}}" data-field="form.location" bindinput="input" maxlength="200" placeholder="时段可单独设置地点"/>
+  <text class="field">课程颜色</text>
+  <view class="actions"><view wx:for="{{colors}}" wx:key="*this" class="swatch" style="background:{{item}}" data-color="{{item}}" bindtap="color">{{form.color === item ? '✓' : ''}}</view></view>
+  <button class="primary" bindtap="save" disabled="{{busy}}">保存课程</button>
+</view>
+<block wx:elif="{{course && term}}">
+  <view class="panel course" style="border-color:{{course.color || '#176955'}}">
+    <view class="title">{{course.name}}</view>
+    <view class="hint">{{course.teacher || '教师待定'}}　{{course.location || '地点待定'}}</view>
+    <view class="hint" wx:if="{{course.archivedAt || term.archived}}">已归档 · 排课与试卷保留</view>
+    <view class="actions" wx:if="{{!opened && !term.archived && !busy}}">
+      <text class="link" wx:if="{{!course.archivedAt}}" bindtap="edit">编辑课程</text>
+      <text class="link" bindtap="archive">{{course.archivedAt ? '恢复课程' : '归档课程'}}</text>
+      <text class="link danger" wx:if="{{!course.archivedAt}}" bindtap="remove">删除</text>
+    </view>
+  </view>
+  <view class="section bar">上课时段<text wx:if="{{!course.archivedAt && !term.archived && !opened && !busy}}" class="link" bindtap="open">＋ 添加时段</text></view>
+  <view class="panel" wx:if="{{opened}}">
+    <view class="bar">{{selected ? '编辑时段' : '新增时段'}}<text class="link" bindtap="refresh">取消</text></view>
+    <view class="pair">
+      <view><text class="field">星期</text><picker range="{{weekdays}}" value="{{slotForm.weekday - 1}}" data-field="weekday" bindchange="pick"><view class="choice">{{weekdays[slotForm.weekday - 1]}} ▾</view></picker></view>
+      <view><text class="field">频率</text><picker range="{{labels}}" value="{{slotForm.pattern}}" data-field="pattern" bindchange="pick"><view class="choice">{{labels[slotForm.pattern]}} ▾</view></picker></view>
+      <view><text class="field">开始节次</text><input type="number" maxlength="2" value="{{slotForm.startSlot}}" data-field="slotForm.startSlot" bindinput="input"/></view>
+      <view><text class="field">结束节次</text><input type="number" maxlength="2" value="{{slotForm.endSlot}}" data-field="slotForm.endSlot" bindinput="input"/></view>
+      <view><text class="field">开始周</text><input type="number" maxlength="2" value="{{slotForm.startWeek}}" data-field="slotForm.startWeek" bindinput="input"/></view>
+      <view><text class="field">结束周</text><input type="number" maxlength="2" value="{{slotForm.endWeek}}" data-field="slotForm.endWeek" bindinput="input"/></view>
+    </view>
+    <text class="field">地点</text><input value="{{slotForm.room}}" data-field="slotForm.room" bindinput="input" maxlength="200" placeholder="留空沿用课程地点"/>
+    <button class="primary" bindtap="saveSlot" disabled="{{busy}}">保存时段</button>
+    <button wx:if="{{selected}}" class="quiet danger" bindtap="removeSlot" disabled="{{busy}}">移除此时段</button>
+  </view>
+  <block wx:else>
+    <view class="panel hint" wx:if="{{!rows.length}}">尚未排课，可为同一课程添加多个时段。</view>
+    <view class="panel" wx:for="{{rows}}" wx:key="id">
+      <view class="bar">{{weekdays[item.weekday - 1]}} · 第 {{item.startSlot}}–{{item.endSlot}} 节
+        <text class="link" data-id="{{item.id}}" wx:if="{{!course.archivedAt && !term.archived && !busy}}" bindtap="open">编辑</text>
+      </view>
+      <view class="hint">第 {{item.startWeek}}–{{item.endWeek}} 周 · {{item.weekPattern === 'ALL' ? '每周' : item.weekPattern === 'ODD' ? '单周' : '双周'}}　{{item.location || course.location || ''}}</view>
+    </view>
+  </block>
+</block>
+<view wx:if="{{error}}" class="panel error">{{error}}　<text class="link" bindtap="refresh">刷新</text></view>
+<view wx:if="{{busy}}" class="hint">正在处理…</view>

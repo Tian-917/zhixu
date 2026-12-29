@@ -1,0 +1,40 @@
+<view wx:if="{{open}}" class="panel">
+  <view class="bar">{{editing ? '编辑学期' : '新建学期'}}<text class="link" bindtap="cancel" wx:if="{{!busy}}">取消</text></view>
+  <text class="field">学期名称</text>
+  <input placeholder="例如 2027 春季" maxlength="100" value="{{name}}" data-field="name" bindinput="input" />
+  <view class="pair">
+    <view><text class="field">第 1 周周一</text><picker mode="date" value="{{firstMonday}}" data-field="firstMonday" bindchange="input"><view class="choice">{{firstMonday}}</view></picker></view>
+    <view><text class="field">总周数 · 1–30</text><input type="number" maxlength="2" value="{{totalWeeks}}" data-field="totalWeeks" bindinput="input" /></view>
+  </view>
+  <view class="section">节次模板</view>
+  <view class="hint">按顺序设置每节课的开始和结束时间</view>
+  <view wx:for="{{slots}}" wx:key="slotNo" class="bar actions">
+    第 {{item.slotNo}} 节
+    <picker mode="time" value="{{item.startsAt}}" data-index="{{index}}" data-field="startsAt" bindchange="slot"><view class="choice">{{item.startsAt}}</view></picker>
+    至
+    <picker mode="time" value="{{item.endsAt}}" data-index="{{index}}" data-field="endsAt" bindchange="slot"><view class="choice">{{item.endsAt}}</view></picker>
+  </view>
+  <view class="actions">
+    <button class="quiet" disabled="{{slots.length <= 1}}" bindtap="resize">移除末节</button>
+    <button class="quiet" disabled="{{slots.length >= 30}}" data-add="1" bindtap="resize">＋ 添加节次</button>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <button class="primary" disabled="{{busy}}" bindtap="save">保存学期</button>
+</view>
+<block wx:else>
+  <view class="section bar">我的学期<text class="link" bindtap="edit" wx:if="{{!busy}}">＋ 新建学期</text></view>
+  <view wx:if="{{error}}" class="panel error">{{error}} <text class="link" bindtap="refresh">刷新</text></view>
+  <view wx:for="{{terms}}" wx:key="id" class="panel">
+    <view class="bar">{{item.name}}<text class="link">{{item.archived ? '已归档' : item.isCurrent ? '当前学期' : ''}}</text></view>
+    <view class="hint">{{item.firstMonday}} 起 · {{item.totalWeeks}} 周 · 每天 {{item.slots.length}} 节</view>
+    <view class="actions" wx:if="{{!busy}}">
+      <block wx:if="{{!item.archived}}">
+        <text class="link" data-id="{{item.id}}" bindtap="edit">编辑</text>
+        <text class="link" data-id="{{item.id}}" data-action="current" bindtap="action">{{item.isCurrent ? '取消当前' : '设为当前'}}</text>
+      </block>
+      <text class="link" data-id="{{item.id}}" data-action="archive" bindtap="action">{{item.archived ? '恢复学期' : '归档'}}</text>
+      <text class="link danger" wx:if="{{!item.archived}}" data-id="{{item.id}}" data-action="delete" bindtap="action">删除</text>
+    </view>
+  </view>
+  <navigator class="quiet" open-type="switchTab" url="/pages/schedule/index">返回日程</navigator>
+</block>

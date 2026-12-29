@@ -22,6 +22,13 @@ public class IdempotentCreation {
      * including path parameters. Re-read the returned ID under that owner before responding. */
     @Transactional
     public long create(long owner, String operation, String key, String normalizedInput, LongSupplier insert) {
+        return execute(owner, operation, key, normalizedInput, insert).id();
+    }
+
+    public record Result(long id, boolean replay) {}
+
+    @Transactional
+    public Result execute(long owner, String operation, String key, String normalizedInput, LongSupplier insert) {
         if (key == null || !key.matches("[A-Za-z0-9_-]{16,80}")) {
             throw ApiError.VALIDATION_ERROR.failure();
         }
@@ -46,14 +53,14 @@ public class IdempotentCreation {
             return row.getLong(2);
         }, owner, operation, key);
         if (!existing.isEmpty()) {
-            return existing.get(0);
+            return new Result(existing.get(0), true);
         }
         long id = insert.getAsLong();
         jdbc.update("""
                 INSERT INTO idempotency_record (user_id, operation, request_key, input_digest, resource_id, expires_at)
                 VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(6) + INTERVAL 1 DAY)
                 """, owner, operation, key, digest, id);
-        return id;
+        return new Result(id, false);
     }
 
     private static byte[] digest(String input) {

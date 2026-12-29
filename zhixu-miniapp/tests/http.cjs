@@ -33,14 +33,19 @@ async function run() {
   // The first client still holds the revoked token.
   const results = await Promise.all([session.request('/me'), session.request('/me')])
   for (const result of results) assert.deepEqual(result, a)
+  const verifyIsolation = await require('./academic-http.cjs').exercise(session)
   await session.logout()
   const b = await session.login()
   assert.notEqual(b.id, a.id)
+  await verifyIsolation()
   await session.logout()
   assert.equal(codes.length, 0)
   assert.equal(store.size, 0)
   assert.equal(calls.filter(([, , status]) => status === 401).length, 2)
   assert.equal(calls.filter(([, path]) => path === '/api/v1/auth/wechat').length, 3)
-  assert.equal(calls.filter(([, , status]) => status === 204).length, 3)
+  assert.equal(calls.filter(([, path, status]) => path.endsWith('/logout') && status === 204).length, 3)
 }
-run().catch(() => { process.exitCode = 1 })
+run().catch(error => {
+  console.error(error.name, error.code, error.status, error.stack.split('\n').filter(line => line.includes('at ')))
+  process.exitCode = 1
+})

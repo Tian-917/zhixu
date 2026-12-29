@@ -1,5 +1,5 @@
-<view wx:if="{{course.id}}" class="panel course">
-  <view>{{course.name}}</view>
+<view wx:if="{{course.id}}" class="panel course" style="border-color:{{course.color || '#176955'}}">
+  <view>{{course.name}} {{course.archivedAt ? '· 已归档' : ''}}</view>
   <view wx:if="{{course.teacher}}" class="hint">{{course.teacher}}</view>
   <view wx:if="{{course.location}}" class="hint">{{course.location}}</view>
 </view>

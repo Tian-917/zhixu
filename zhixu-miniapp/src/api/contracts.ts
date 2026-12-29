@@ -61,3 +61,52 @@ export interface FileAccepted {
     updatedAt: string
   }
 }
+
+export interface Slot { slotNo: number, startsAt: string, endsAt: string }
+export interface Semester {
+  id: string
+  name: string
+  firstMonday: string
+  totalWeeks: number
+  slots: Slot[]
+  isCurrent: boolean
+  archived: boolean
+  revision: number
+}
+export interface Schedule {
+  id: string
+  semesterId: string
+  courseId: string
+  weekday: number
+  startSlot: number
+  endSlot: number
+  startWeek: number
+  endWeek: number
+  weekPattern: 'ALL' | 'ODD' | 'EVEN'
+  location: string | null
+  revision: number
+}
+export interface Lesson {
+  courseId: string
+  scheduleId: string
+  courseName: string
+  teacher: string | null
+  color: string | null
+  location: string | null
+  onDate: string
+  startSlot: number
+  endSlot: number
+  startsAt: string
+  endsAt: string
+  conflictScheduleIds: string[]
+}
+export interface Timetable {
+  semesterId: string
+  week: number
+  firstDay: string
+  lessons: Lesson[]
+}
+export interface Removal { archived: boolean }
+export type SemesterInput = Pick<Semester, 'name' | 'firstMonday' | 'totalWeeks' | 'slots'>
+export type CourseInput = Pick<Course, 'name' | 'teacher' | 'location' | 'color' | 'semesterId'>
+export type ScheduleInput = Omit<Schedule, 'id' | 'courseId' | 'semesterId' | 'revision'>

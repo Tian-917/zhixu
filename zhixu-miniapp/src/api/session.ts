@@ -218,6 +218,10 @@ export class Session {
       'POST', token, undefined, { 'Idempotency-Key': file.key }, file))
   }
 
+  currentSemester(currentSemesterId: string | null) {
+    if (this.state.user) this.publish({ ...this.state.user, currentSemesterId })
+  }
+
   async logout() {
     const old = this.ticket
     try {

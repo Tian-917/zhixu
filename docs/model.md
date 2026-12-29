@@ -62,7 +62,7 @@ erDiagram
 | --- | --- | --- |
 | `app_user` | 微信身份 `appid`、`openid`，状态 `status`，创建时间 | `(appid, openid)` 唯一。注销清除两个标识，关闭记录随最后一张回执到期清理 |
 | `auth_session` | `token_digest` 为会话令牌摘要，`expires_at` 和可空 `revoked_at` | 令牌摘要唯一。有效会话还要求用户 ACTIVE |
-| `semester` | `name`、`first_monday`、`total_weeks`、`is_current`、审计及修订 | 首日须周一，周数 1–30。生成列 `current_owner` 唯一，限制每用户最多一个当前学期 |
+| `semester` | `name`、`first_monday`、`total_weeks`、`is_current`、`archived`、审计及修订 | 首日须周一，周数 1–30。生成列 `current_owner` 唯一，限制每用户最多一个当前学期 |
 | `lesson_slot` | `semester_id`、`slot_no`、本地 `starts_at`、`ends_at` | 主键 `(user_id, semester_id, slot_no)`。服务校验不同节次时间是否重叠 |
 | `course` | `semester_id`、`name`、可空 `teacher`、`color`、`location`、`archived_at`、审计及修订 | 课程用 ID 区分，名称允许重复。创建后所在学期固定 |
 | `schedule` | `semester_id`、`course_id`、`weekday`、`start_slot`、`end_slot`、`start_week`、`end_week`、`week_pattern`、可空 `location` 及修订 | 节次与周次为闭区间，按 ALL、ODD、EVEN 展开。课程和两个节次同用户同学期。结束周不得超过学期总周数，由服务验证 |
@@ -94,7 +94,11 @@ erDiagram
 
 复合外键再次验证关联。考试的 `(user_id, course_id, review_paper_id)` 匹配试卷的用户、课程与 ID。排课匹配学期与课次，练习题项匹配练习版本与题目版本，错题贡献匹配判分和题源。MySQL 组合外键有 NULL 分量时可跳过检查，考试和待办加 CHECK 限制无课程时的复习目标。启用条件、归档状态和发布状态还需在相同写事务中检查。
 
-课程归档可以恢复。归档课程退出日常课表、默认课程列表及首页待考候选。历史课次、待办、考试、试卷、错题和练习仍可通过课程或历史查询读取。归档时暂停生成新的课内重复待办实例，阻止新增排课、考试、课内待办、试卷、导入确认和练习。已有待办可完成、撤销或清理，已开始的练习可继续、交卷与自评。恢复课程后再按资源自身状态加入日常视图，子试卷的独立归档状态继续生效。课程的首发清理入口为账号数据管理。
+课程归档可以恢复。归档课程退出日常课表、默认课程列表及首页待考候选。历史课次、待办、考试、试卷、错题和练习仍可通过课程或历史查询读取。归档时暂停生成新的课内重复待办实例，阻止新增排课、考试、课内待办、试卷、导入确认和练习。已有待办可完成、撤销或清理，已开始的练习可继续、交卷与自评。恢复课程后再按资源自身状态加入日常视图，子试卷的独立归档状态继续生效。课程单独删除仅适用于无引用的记录。V2 所有课程外键均为限制删除，命中引用时保留原行并归档。彻底清理关联数据留给账号数据管理。
+
+第 11 步追加 [V3 学期归档](../zhixu-server/src/main/resources/db/migration/V3__semester_archive.sql)。删除学期时，空学期连同节次模板一起移除，有课程的学期整学期归档并取消当前标记。恢复学期后需重新设为当前，子课程原有的归档状态不变。学期和课程的 DELETE 都返回 `{archived}`。同一用户的课表写入在事务内先锁定用户行，避免调整模板时并发新增无效课次。
+
+校历按上海日期与第 1 周周一的相差天数向下整除 7 后加 1。节次从 1 连续编号、按时间递增，可首尾相接。单双周以教学周编号判定，起止周与奇偶条件须有交集。按指定周先过滤课程，再按日期和起始节次排序。同日闭区间重叠的两个时段互列冲突 ID，仍显示两条。
 
 ## 试卷、导入和重复待办
 
@@ -145,7 +149,7 @@ erDiagram
 
 ## 复验
 
-V1 已在第 06 步执行，保留原脚本和校验和。空库由 Flyway 依次应用 [V1 探针](../zhixu-server/src/main/resources/db/migration/V1__bootstrap_probe.sql) 与 [V2 业务基线](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)。部署迁移从此仅追加版本。旧校园一站的微服务数据库拥有各自版本历史，导入走明确的转换与业务契约。
+V1 已在第 06 步执行，保留原脚本和校验和。空库由 Flyway 依次应用 [V1 探针](../zhixu-server/src/main/resources/db/migration/V1__bootstrap_probe.sql) 与 [V2 业务基线](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)，再应用 V3 学期归档。部署迁移从此仅追加版本。旧校园一站的微服务数据库拥有各自版本历史，导入走明确的转换与业务契约。
 
 使用 [Windows 隔离冒烟脚本](../scripts/smoke-windows.ps1) 或 [Linux 隔离库说明](setup.md#linux-构建及开发库复验) 验证。Windows 示例中的路径和端口选本机的 ASCII 临时目录和空闲端口。
 

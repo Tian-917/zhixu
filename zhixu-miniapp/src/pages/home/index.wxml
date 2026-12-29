@@ -2,7 +2,24 @@
   <view class="kicker">知序 · 学习手账</view>
   <view class="title">今天，先学什么？</view>
 </view>
-<account />
+<account wx:if="{{!signed}}" />
+<block wx:else>
+  <view class="section bar">今日课程 <text class="hint">{{date}} {{week ? '· 第 ' + week + ' 周' : ''}}</text></view>
+  <view wx:if="{{loading}}" class="panel">正在查课表…</view>
+  <view wx:elif="{{message}}" class="panel">
+    {{message}}
+    <view class="actions">
+      <navigator class="link" url="/pages/semester/index">学期设置</navigator>
+      <text class="link" bindtap="refresh">刷新</text>
+    </view>
+  </view>
+  <view wx:elif="{{!lessons.length}}" class="panel hint">今天没有排课</view>
+  <navigator wx:for="{{lessons}}" wx:key="scheduleId" class="panel course"
+    style="border-color:{{item.color || '#176955'}}" url="/pages/course/index?id={{item.courseId}}">
+    <view>{{item.startsAt}}–{{item.endsAt}}　{{item.courseName}}</view>
+    <view class="hint">{{item.location || '地点待定'}}　{{item.teacher || ''}} <text class="error" wx:if="{{item.conflictScheduleIds.length}}">时段冲突</text></view>
+  </navigator>
+</block>
 <view class="section">学习入口</view>
 <navigator class="row" open-type="switchTab" url="/pages/schedule/index">
   <view>查看日程<view class="hint">课表、待办和考试安排</view></view>

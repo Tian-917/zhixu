@@ -46,7 +46,7 @@ class WechatLoginIT {
 
     @AfterEach
     void cleanup() {
-        for (String table : List.of("course", "semester", "auth_session")) {
+        for (String table : List.of("idempotency_record", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                     stub.app, stub.app + "-other");
         }
@@ -113,7 +113,7 @@ class WechatLoginIT {
 
     @Test
     @EnabledIfSystemProperty(named = "zhixu.clientIT", matches = "true")
-    void compiledMiniProgramRestoresRenewsAndSwitchesAccounts() throws Exception {
+    void compiledMiniProgramRestoresRenewsAndIsolatesTimetables() throws Exception {
         var builder = new ProcessBuilder("node", "../zhixu-miniapp/tests/http.cjs", Integer.toString(port));
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         builder.environment().keySet().removeIf(name -> name.startsWith("ZHIXU_"));
@@ -284,5 +284,28 @@ class WechatLoginIT {
         error(get(path, bob), 404, "NOT_FOUND");
         var restored = request("PATCH", path, alice, "{\"archived\":false}", "\"2\"");
         assertTrue(json.readTree(restored.body()).get("archivedAt").isNull());
+    }
+
+    @Test
+    void deletingCourseWithPaperArchivesItAndPreservesHistory() throws Exception {
+        String token = token("paper-owner");
+        String owner = json.readTree(get("/me", token).body()).get("id").asString();
+        jdbc.update("""
+                INSERT INTO semester(user_id,name,first_monday,total_weeks,is_current)
+                VALUES (?,'春季','2027-03-01',18,1)
+                """, owner);
+        String semester = jdbc.queryForObject("SELECT id FROM semester WHERE current_owner=?", String.class, owner);
+        jdbc.update("INSERT INTO course(user_id,semester_id,name) VALUES (?,?,'数学')", owner, semester);
+        String id = jdbc.queryForObject("SELECT id FROM course WHERE user_id=?", String.class, owner);
+        jdbc.update("INSERT INTO paper(user_id,course_id,title) VALUES (?,?,'复习卷')", owner, id);
+        String path = "/courses/" + id;
+        error(request("DELETE", path, token("paper-other"), null, null), 404, "NOT_FOUND");
+        var result = request("DELETE", path, token, null, "\"1\"");
+        assertEquals(200, result.statusCode());
+        assertTrue(json.readTree(result.body()).get("archived").booleanValue());
+        assertFalse(json.readTree(get(path, token).body()).get("archivedAt").isNull());
+        assertEquals(200, request("PUT", path, token, "{\"archived\":false}", "\"2\"").statusCode());
+        assertEquals("复习卷", jdbc.queryForObject("SELECT title FROM paper WHERE user_id=? AND course_id=?",
+                String.class, owner, id));
     }
 }

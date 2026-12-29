@@ -2,53 +2,51 @@ package com.zhixu.course;
 
 import com.zhixu.auth.SessionInterceptor;
 import com.zhixu.auth.SessionService.Session;
-import com.zhixu.common.web.ApiError;
-import com.zhixu.common.web.Revision;
+import com.zhixu.common.web.PageQuery;
+import com.zhixu.course.CourseService.Course;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestAttribute;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
 
+import static com.zhixu.course.AcademicSupport.*;
+
 @RestController
-@RequestMapping("/api/v1/courses/{id}")
+@RequestMapping("/api/v1")
 public class CourseController {
-    private final CourseService courses;
+    private final CourseService service;
 
-    public CourseController(CourseService courses) {
-        this.courses = courses;
+    CourseController(CourseService service) {
+        this.service = service;
     }
 
-    @GetMapping
-    ResponseEntity<CourseService.Course> get(@RequestAttribute(SessionInterceptor.SESSION) Session session,
-                                              @PathVariable String id) {
-        return response(courses.get(session.owner(), courseId(id)));
+    @GetMapping("/courses")
+    PageQuery.Page<Course> list(@RequestAttribute(SessionInterceptor.SESSION) Session session,
+            @RequestParam(required = false) String semesterId,
+            @RequestParam(defaultValue = "ACTIVE") CourseService.Status status, PageQuery page) {
+        return service.list(session.owner(), semesterId, status, page);
     }
 
-    @PatchMapping
-    ResponseEntity<CourseService.Course> update(@RequestAttribute(SessionInterceptor.SESSION) Session session,
-            @PathVariable String id, @RequestHeader(value = "If-Match", required = false) String ifMatch,
-            @RequestBody JsonNode patch) {
-        return response(courses.update(session.owner(), courseId(id), ifMatch, patch));
+    @PostMapping("/courses")
+    ResponseEntity<Course> create(@RequestAttribute(SessionInterceptor.SESSION) Session session,
+            @RequestHeader("Idempotency-Key") String key, @RequestBody JsonNode body) {
+        return response(service.create(session.owner(), key, body));
     }
 
-    private static long courseId(String id) {
-        if (!id.matches("[1-9][0-9]{0,18}")) {
-            throw ApiError.VALIDATION_ERROR.failure();
-        }
-        try {
-            return Long.parseLong(id);
-        } catch (NumberFormatException overflow) {
-            throw ApiError.VALIDATION_ERROR.failure();
-        }
+    @GetMapping("/courses/{id}")
+    ResponseEntity<Course> get(@RequestAttribute(SessionInterceptor.SESSION) Session session, @PathVariable String id) {
+        return response(service.get(session.owner(), id(id)));
     }
 
-    private static ResponseEntity<CourseService.Course> response(CourseService.Course course) {
-        return ResponseEntity.ok().eTag(Revision.etag(course.revision())).body(course);
+    @RequestMapping(path = "/courses/{id}", method = {RequestMethod.PATCH, RequestMethod.PUT})
+    ResponseEntity<Course> update(@RequestAttribute(SessionInterceptor.SESSION) Session session,
+            @PathVariable String id, @RequestHeader(value = "If-Match", required = false) String tag,
+            @RequestBody JsonNode body) {
+        return response(service.update(session.owner(), id(id), tag, body));
+    }
+
+    @DeleteMapping("/courses/{id}")
+    Removal delete(@RequestAttribute(SessionInterceptor.SESSION) Session session,
+            @PathVariable String id, @RequestHeader(value = "If-Match", required = false) String tag) {
+        return service.delete(session.owner(), id(id), tag);
     }
 }

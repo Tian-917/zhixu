@@ -53,3 +53,17 @@ page {
 button::after { border: none; }
 .course { border-left: 10rpx solid var(--accent); }
 .error { color: #963c20; }
+
+.bar, .actions { display: flex; align-items: center; gap: 18rpx; flex-wrap: wrap; }
+.bar { justify-content: space-between; }
+.actions { margin-top: 18rpx; }
+.actions > button { flex: 1; margin: 0; padding: 0 12rpx; font-size: 27rpx; }
+.link { font-size: 28rpx; padding: 10rpx 0; color: var(--accent); font-weight: 600; }
+.danger { color: #963c20; }
+.field { display: block; margin: 18rpx 0 6rpx; color: var(--muted); font-size: 26rpx; }
+input, .choice { background: #f3f6f2; border-radius: 16rpx; padding: 16rpx 20rpx; }
+input { height: 50rpx; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18rpx; }
+.pair > view { min-width: 0; }
+.panel, .row { overflow-wrap: anywhere; }
+button[disabled] { opacity: .55; }

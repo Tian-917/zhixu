@@ -5,6 +5,8 @@
     "pages/practice/index",
     "pages/schedule/index",
     "pages/me/index",
+    "pages/semester/index",
+    "pages/course/index",
     "pages/about/index"
   ],
   "window": {

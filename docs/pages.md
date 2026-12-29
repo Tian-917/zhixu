@@ -231,18 +231,18 @@ flowchart TD
 | 入口与布局 | 首次引导、日程、我的或新建课程的补齐流程。`学期名称 / 开学周周一 / 总周数 / 节次时间`、已有学期与当前标记、`[保存]`。 |
 | 按钮 | 「新建学期」「编辑」「设为当前」「保存」「稍后设置」。日期必须为周一，节次开始早于结束，冲突字段就地指出。 |
 | 状态 | 无学期、已有学期、编辑中、格式错误、保存失败。切换当前学期后保留旧课程和历史。 |
-| 接口 | `GET /semesters`、`POST /semesters`、`PATCH /semesters/{id}`、`PUT /me/current-semester`。 |
+| 接口 | `GET /semesters`、`POST /semesters`、`PATCH /semesters/{id}`、`DELETE /semesters/{id}`、`PUT /me/current-semester`。 |
 | 返回 | 按来源回首页、日程、我的或继续选择课程。取消回原入口并清除本次恢复目标。 |
 | 对应 | ZX-001、ZX-003、ZX-005、ZX-009 |
 
-### 周课表 `/pages/timetable/index`
+### 周课表（第 11 步集成在 `/pages/schedule/index`）
 
 | 项 | 原型 |
 | --- | --- |
 | 入口与布局 | 日程的课表分段。顶部 `学期 / 教学周`、`[上一周] [今天] [下一周]`，周网格显示地点与节次。 |
 | 按钮 | 「设置学期」「新建课程」「添加时段」。点课次进课程详情，点重叠标记查看冲突时段。 |
 | 状态 | 未设学期加设置引导且周切换不可用；非教学周、无排课、有课、冲突、失败。单双周和跨学期样例见验收。 |
-| 接口 | `GET /semesters`、`GET /timetable?semesterId=<id>&week=<week>`。 |
+| 接口 | `GET /semesters`、`GET /timetable?semesterId=<id>&week=<week>` 或 `GET /timetable?date=2027-03-08`。 |
 | 返回 | 回日程课表分段。进入课程再回课表时恢复所选周。 |
 | 对应 | ZX-003、ZX-004、ZX-005 |
 
@@ -253,7 +253,7 @@ flowchart TD
 | 入口与布局 | 课表、考试、错题、课程选择或创建流程。新建模式不传 `id`，可带 `semesterId`。详情依序为课程、来源考试与推荐卷、其余试卷、错题、待办、考试及课次。高数示例显示 `期末 A · 还有 5 天`、`高数复习卷 A [开始练习]`、`课程错题 [查看]`。 |
 | 按钮 | 「保存课程」「添加时段」「编辑课程」「新建试卷」「导入试卷」「查看考试」「查看错题」「加入待办」「归档课程」。来源考试卡的「开始练习」「继续练习」打开推荐卷详情并聚焦对应操作。「选择复习卷」定位课程试卷区。 |
 | 状态 | 有课程无课次仍可建卷；有课程无试卷时直达新建。无学期先引导设置，取消回来源。关联卷失效只降低为选择入口。历史或归档可读；课程失效时按来源返回。 |
-| 接口 | `GET /courses`、`GET /courses/{id}/summary`，通过可选 `examId` 聚焦关联，`POST /courses`、`PATCH /courses/{id}`、`POST /courses/{id}/schedules`、`PATCH /schedules/{id}`、`DELETE /schedules/{id}`。 |
+| 接口 | `GET /courses`、`GET /courses/{id}/summary`，通过可选 `examId` 聚焦关联，`POST /courses`、`PATCH /courses/{id}`、`DELETE /courses/{id}`、`GET /courses/{id}/schedules`、`POST /courses/{id}/schedules`、`PATCH /schedules/{id}`、`DELETE /schedules/{id}`。 |
 | 返回 | 从倒计时来回首页，从考试详情来回详情，从错题来允许回原错题列表。以创建模式保存后恢复选课、建卷或排课动作。 |
 | 对应 | ZX-003、ZX-004、ZX-005、ZX-008、ZX-009、ZX-021 |
 
