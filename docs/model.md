@@ -1,0 +1,157 @@
+# 知序首发数据模型
+
+知序单体使用一个 MySQL 业务库。首发范围见 [PRD](prd.md) 与 [页面原型](pages.md)。[OpenAPI 3.1 契约](openapi.yaml) 定义 `/api/v1` 的操作、输入输出与示例。本步交付接口契约及数据库基础，业务控制器和各功能联调在后续步骤实现。
+
+## 实体关系
+
+```mermaid
+erDiagram
+    app_user ||--o{ auth_session : authenticates
+    app_user ||--o{ semester : owns
+    semester ||--o{ lesson_slot : defines
+    semester ||--o{ course : contains
+    course ||--o{ schedule : schedules
+    lesson_slot ||--o{ schedule : bounds
+    course o|--o{ exam : hosts
+    course ||--o{ paper : groups
+    paper o|--o{ exam : review_target
+    app_user ||--o{ stored_file : owns
+    stored_file ||--o| parse_job : processed_by
+    course ||--o{ parse_job : destination
+    course ||--o{ import_draft : destination
+    parse_job o|--o| import_draft : produces
+    paper o|--o| import_draft : confirms_to
+    paper ||--o{ paper_version : versions
+    paper_version o|--o| paper : current_release
+    paper_version ||--o{ question_version : freezes
+    question_version ||--o{ question_option : offers
+    paper_version ||--o{ practice : uses
+    practice ||--|{ practice_item : orders
+    question_version ||--o{ practice_item : references
+    practice_item ||--o| answer : saves
+    practice ||--o| submission : submits
+    submission ||--|{ grade : records
+    practice_item ||--o| grade : evaluates
+    question_version ||--o| wrong_item : aggregates
+    wrong_item ||--|{ wrong_occurrence : counts
+    grade ||--o| wrong_occurrence : contributes
+    app_user ||--o{ todo_series : owns
+    app_user ||--o{ todo : owns
+    todo_series o|--o{ todo : recurs
+    course o|--o{ todo : scope
+    paper o|--o{ todo : review_target
+    wrong_item o|--o{ todo : retry_target
+    course o|--o{ todo_series : scope
+    paper o|--o{ todo_series : review_target
+    wrong_item o|--o{ todo_series : retry_target
+    app_user ||--o{ local_import_batch : previews
+    app_user ||--o{ local_import_mapping : maps
+    app_user ||--o{ deletion_request : requests
+    app_user ||--o{ idempotency_record : deduplicates
+```
+
+练习题项、判分、错题贡献的最少数量由业务事务保证。复合外键及可接受的数据库中间状态见 [V2 迁移](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)。首页与统计从业务表聚合。
+
+## 数据字典
+
+- 各表采用 InnoDB 与 utf8mb4。普通资源 ID 为自增正整数 `BIGINT`，成员表可以使用复合主键。JSON 的资源 ID 以十进制字符串传输，校验 Java `long` 上限。
+- `user_id` 表示所有权。存在 `created_at`、`updated_at`、`revision` 的表分别记录创建、最近变更和修订号。修订号从 1 开始，由服务端在有效写入时递增。
+- 时间点存 UTC 的 `DATETIME(6)`，应用连接的会话时区固定为 UTC。教学周日期、节次和重复待办钟面时间按 Asia/Shanghai 解释。分值用 `DECIMAL(7,2)`，聚合采用更大的精度。JSON 正文的结构和大小由应用校验。
+
+| 表 | 字段与含义 | 键与生命周期 |
+| --- | --- | --- |
+| `app_user` | 微信身份 `appid`、`openid`，状态 `status`，创建时间 | `(appid, openid)` 唯一。注销清除两个标识，关闭记录随最后一张回执到期清理 |
+| `auth_session` | `token_digest` 为会话令牌摘要，`expires_at` 和可空 `revoked_at` | 令牌摘要唯一。有效会话还要求用户 ACTIVE |
+| `semester` | `name`、`first_monday`、`total_weeks`、`is_current`、审计及修订 | 首日须周一，周数 1–30。生成列 `current_owner` 唯一，限制每用户最多一个当前学期 |
+| `lesson_slot` | `semester_id`、`slot_no`、本地 `starts_at`、`ends_at` | 主键 `(user_id, semester_id, slot_no)`。服务校验不同节次时间是否重叠 |
+| `course` | `semester_id`、`name`、可空 `teacher`、`color`、`location`、`archived_at`、审计及修订 | 课程用 ID 区分，名称允许重复。创建后所在学期固定 |
+| `schedule` | `semester_id`、`course_id`、`weekday`、`start_slot`、`end_slot`、`start_week`、`end_week`、`week_pattern`、可空 `location` 及修订 | 节次与周次为闭区间，按 ALL、ODD、EVEN 展开。课程和两个节次同用户同学期。结束周不得超过学期总周数，由服务验证 |
+| `exam` | `course_id`、`review_paper_id`、`title`、`starts_at`、`ends_at`、可空 `location`、`seat`、`note`、`cancelled_at` 及修订 | 新建必有课程，存量未关联考试可空。复习卷必须同用户同课程，绑定稳定试卷 ID。时间区间为左闭右开 |
+| `todo_series` | 周重复模板，含 `title`、`note`、`priority`、可空课程或复习目标、`first_due_local`、可空 `last_day`、`disabled_at` 及修订 | 每周按上海时间的星期和钟面时间生成。系列拆分保留已完成实例 |
+| `todo` | 待办或模板快照，含标题、备注、优先级、可空课程、`paper_id` 或 `wrong_item_id`、`due_at`、`completed_at`、`removed_at` 及修订。重复实例含 `series_id`、`occurrence_at` | `(user_id, series_id, occurrence_at)` 唯一。改截止时间保留原实例键；删除实例保留标记，避免重新生成 |
+| `stored_file` | 随机私有 `object_key`、`original_name`、`media_type`、可空 `size_bytes`、`status`、`expires_at`、创建时间 | 对象键唯一。状态为 UPLOADING、READY、PURGE_PENDING、PURGED；按状态和到期时间清理对象 |
+| `parse_job` | `file_id`、`course_id`、`status`、`attempt`、`available_at`、可空 `lease_token`、`lease_until`、`failure_code`、`progress_percent`、审计时间 | 每文件一条任务，重试复用。状态为 QUEUED、RUNNING、REVIEW、CONFIRMED、FAILED、CANCELLED。只允许 RUNNING 带租约 |
+| `import_draft` | `course_id`、`source_type`、可空 `parse_job_id`、`paper_id`、`title`、`source_excerpt`、`candidates`、`status`、`expires_at`、审计及修订 | 文本直接创建；文件任务最多生成一份草稿。候选包含题目、答案、校对状态、歧义信息及来源。确认结果绑定唯一同课程试卷 |
+| `paper` | `course_id`、列表 `title`、可空 `current_version_id`、`archived_at`、审计及修订 | 列表状态 DRAFT、ACTIVE、ARCHIVED 由发布指针和归档时间导出 |
+| `paper_version` | `paper_id`、`version_no`、`title`、可空 `instructions`、`published_at`、生成列 `draft_marker`、修订及创建时间 | 版本号按卷唯一。未发布标记为 1，各卷最多同时维护一个草稿，发布历史固定 |
+| `question_version` | `paper_id`、`paper_version_id`、`position`、`question_type`、`stem`、`max_score`、可空 `reference_answer`、`auto_rule`、`explanation`、`source_location` | 题序只在卷版本内唯一。原题号属于来源，可分节重号。题型覆盖单选、多选、判断、填空、简答、计算和论述 |
+| `question_option` | `question_version_id`、`option_key`、`position`、`body` | 题内选项键与位置各自唯一。答案引用键，重排只改位置 |
+| `practice` | `course_id`、`paper_id`、`paper_version_id`、`mode`、`status`、`current_position`、修订号、`started_at`、`updated_at` | 固定开始时的版本。支持顺序、随机、按题型及错题重练，状态 IN_PROGRESS 或 SUBMITTED |
+| `practice_item` | `practice_id`、`paper_id`、`paper_version_id`、`question_version_id`、`position` | 题目版本与题序在一次练习内各自唯一。题项与练习必须使用同卷同版本 |
+| `answer` | `practice_id`、`practice_item_id`、可空 JSON `payload`、`revision`、`updated_at` | 每练习题项一份当前答案。清空后保留修订号拦截迟到写入 |
+| `submission` | `practice_id`、首次 `request_key`、`submitted_at` | `(user_id, practice_id)` 唯一，作为稳定回执 |
+| `grade` | `practice_id`、`practice_item_id`、`status`、可空 `score`、修订及更新时间 | 一个已交卷题项一条判分。状态 AUTO、UNANSWERED、PENDING_SELF、SELF。分值上限在事务中取题目满分 |
+| `wrong_item` | `course_id`、`paper_id`、`paper_version_id`、`question_version_id`、`question_type`、`status`、`wrong_count`、`last_wrong_at`、可空 `note`、修订 | `(user_id, question_version_id)` 唯一。题型从题目快照复制，状态 LEARNING 或 MASTERED |
+| `wrong_occurrence` | `practice_id`、`practice_item_id`、`question_version_id`、`wrong_item_id`、`occurred_at` | `(user_id, practice_item_id)` 唯一。已判题项最多贡献一次，且题项与错题聚合源必须相同 |
+| `local_import_batch` | `dataset_key`、`status`、可空 `normalized_payload`、`resolution`、`created_at`、`expires_at`、修订 | PREVIEW、CONFIRMED、EXPIRED。确认后清除预览载荷并保留映射回执 |
+| `local_import_mapping` | `dataset_key`、`entity_type`、`legacy_id`、可空 `target_id` | 主键 `(user_id, dataset_key, entity_type, legacy_id)`。按实体表检查目标所有权，删除目标后置空 |
+| `deletion_request` | `scope`、`status`、`receipt_token_digest`、`request_key`、`expires_at`、创建及完成时间 | `request_key` 是客户端预先选择的回执 UUID，与凭证摘要分别唯一。范围 LEARNING、ALL_DATA、ACCOUNT |
+| `idempotency_record` | `operation`、`request_key`、`input_digest`、`resource_id`、`expires_at` | 主键 `(user_id, operation, request_key)`，与对应业务写入同事务。读回资源时复核所有权及存续 |
+
+## 所有权和课程归档
+
+从服务端会话取 `user_id`，每次读、写、聚合及存在性检查都带本人范围。路径父子资源也按复合依赖读取。例如保存答题使用 `(user_id, practice_id, practice_item_id)`。没有该资源、属于另一账号或路径父级不匹配统一返回 404。复习卷属于本人但在别的课程，也不符合此关联上下文。
+
+复合外键再次验证关联。考试的 `(user_id, course_id, review_paper_id)` 匹配试卷的用户、课程与 ID。排课匹配学期与课次，练习题项匹配练习版本与题目版本，错题贡献匹配判分和题源。MySQL 组合外键有 NULL 分量时可跳过检查，考试和待办加 CHECK 限制无课程时的复习目标。启用条件、归档状态和发布状态还需在相同写事务中检查。
+
+课程归档可以恢复。归档课程退出日常课表、默认课程列表及首页待考候选。历史课次、待办、考试、试卷、错题和练习仍可通过课程或历史查询读取。归档时暂停生成新的课内重复待办实例，阻止新增排课、考试、课内待办、试卷、导入确认和练习。已有待办可完成、撤销或清理，已开始的练习可继续、交卷与自评。恢复课程后再按资源自身状态加入日常视图，子试卷的独立归档状态继续生效。课程的首发清理入口为账号数据管理。
+
+## 试卷、导入和重复待办
+
+- 试卷使用稳定 ID 与递增版本。发布事务锁定试卷及草稿，校验至少一道有效题、稳定选项键、分值和答案的题型匹配，设置 `published_at`、`current_version_id` 和列表标题。已发布卷的编辑创建新草稿，原版本及其题目和选项固定。新练习使用发布指针，续答使用原版本。编辑区有独立的答案预览接口。
+- 归档试卷停止新开原卷练习及错题重练，保留已有练习。考试的绑定继续可查，进入课程时按当前可练性回退到选卷或建卷。绑定新复习卷时检查本人、同课程和可练状态。
+- 解析任务按 `(status, available_at, id)` 领取，按 `(status, lease_until, id)` 恢复。每次领取递增尝试号并生成租约。完成前锁定任务并检查当前状态、尝试号和租约。取消或清理先撤销租约并作废未确认稿，之后到达的旧结果不能写回。
+- 文本候选保留行号，PDF 保留页码，DOCX 保留段落范围。答案来源可独立于题目来源。用分节和原题号区分原文中的重号，存在歧义时标明问题并保留为空。校对稿确认前允许替换候选题、调整顺序、排除和保留缺答案题。确认只接受结构有效且已校对的保留题，锁定草稿后创建试卷、发布首版并绑定试卷。重复确认先检查已有绑定，返回同一试卷与首版 ID。确认后清理原件和冗余校对正文，试卷删除后草稿保留作废凭据并返回 410。
+- 编辑本次待办只作用于指定实例。以原 `occurrenceAt` 进行系列拆分，保留已完成实例，尚未生成或未完成实例按新规则处理。实例唯一键去重。交卷结果返回仍未完成且与试卷或原错题匹配的待办 ID，由用户确认完成。
+
+## 续答、交卷和错题
+
+1. 创建练习一次写入题序及首题位置。练习视图提供题面、选项、已保存答案与修订号。保存答案按题目的 `expectedRevision` 比较，未保存为 0。相同内容可返回当前记录。迟到请求内容不同则返回 409，客户端读取并比较本机待同步项。有效写入同步推进练习总修订号。
+2. 交卷锁住本人练习，优先查 `submission(user_id, practice_id)`。存在时返回原回执，即使客户端换了幂等键或总修订号已经改变。首次交卷核对总修订号、练习状态和漏答确认，同一事务写入提交回执、题目判分、错题贡献并切换练习状态。唯一键保护并发交卷，重复键应读回已提交的回执。事务失败后整次回滚，可安全重试。
+3. 单选与判断精确匹配，多选按稳定选项键集合全等，填空只按已配置规则判分。自动可判题漏答为 0 分及 UNANSWERED。主观题、缺答案或未选择自动规则的填空为 PENDING_SELF。任何题都可统计实际是否已答，待自评不计当期正确率分母。自评保存 0 至该题满分，编辑自评按同一题项更新。
+4. 错题聚合键为 `(user_id, question_version_id)`，以已判低于满分的题项贡献。提交或自评时按 `(user_id, practice_item_id)` 写入一次贡献，聚合次数和最近错误时间从有效贡献更新。新增错误把 MASTERED 变回 LEARNING。自评修订从错转对时移除该次贡献并重算；聚合无贡献时解除复习待办目标并移除。移出错题会删除其当前贡献和笔记，保留提交、答案、判分及历史统计。已判错的题项重复保存自评不复建被移出的记录，下一次独立错答或从对转错时才重新入册。
+5. 首页续答选最近修改的进行中练习。按卷进度从最近有效原卷练习读取，错题重练单独计次，同时纳入总体统计。正确率为满分题次除以已判题次，分母为零返回 null。统计错题数为时间窗口内已判低于满分的不同题目版本数。错题本摘要按当前聚合行统计。统计口径以留存判分为准。
+
+## 删除和匿名数据映射
+
+- 试卷永久删除先读预览。确认凭证绑定本人、试卷、影响范围及期限。服务锁定相关资源，复查影响范围，清空试卷发布指针、考试与待办的复习目标，以及对应导入稿和本机迁移映射，再按依赖移除错题贡献、错题、判分、提交、答案、练习题项、练习、选项、题目版本、卷版本和试卷。关联考试、普通待办和课程保留。统计按留存数据重新聚合。删除考试只删除该考试。
+- 清理个人数据区分 LEARNING（题库、导入、练习、错题）、ALL_DATA（同时清理云端日程）和 ACCOUNT（再撤销全部会话和清除微信身份）。注销接受请求后立即将用户置为 CLOSING，拒绝新业务写入，并让客户端用预先保存的随机回执凭证查询状态。状态从 PENDING 到 RUNNING，再到 DONE 或 FAILED。失败可由工作器恢复。备份恢复时需重放已完成清理，具体保留期和回执清除策略在第 22、26 步验收。
+- 匿名迁移支持学期、课程、排课、考试、普通待办。设备生成稳定的 `datasetKey`，批次传递旧 ID 和明确关系。旧课表中的同一课程可映射到一个新课程并展开为多个排课条目；先按稳定旧 ID 与用户确认的归并关系处理。名称仅用于辅助预览。未绑定课程的旧考试可保留空课程并提示补关联。收到导入确认前，服务只保存预览。确认时复查归属与冲突、按父子次序写入并记录映射。允许创建、复用本人目标或跳过。已确认批次重放返回原结果，旧映射已删除时提示本人再次确认。客户端保留旧记录副本。旧版匿名存储读取和重复待办转换需独立实现并实测。
+
+## API 约定与分页索引
+
+请求和成功响应使用定义好的 JSON 结构。上传用 multipart，下载走本人认证流。错误含 `code`、`message`、`requestId` 与可选 `details`；所有响应发送 `X-Request-Id`。日志按请求号定位，避免记录令牌、对象键、正文及作答。PATCH 省略字段时保留现值，指定 null 时按 schema 清空。所有修改资源的版本锁及幂等要求以对应操作为准。
+
+| HTTP 状态 | 适用情况或错误码 |
+| --- | --- |
+| 400 / 401 / 404 | `VALIDATION_ERROR`、`INVALID_CURSOR`、`UNAUTHENTICATED`、`NOT_FOUND`、`NO_CURRENT_SEMESTER` |
+| 409 | `ARCHIVED`、`INVALID_STATE`、`EXAM_OVERLAP`、`ANSWER_VERSION_CONFLICT`、`PRACTICE_VERSION_CONFLICT`、`UNANSWERED_CONFIRMATION_REQUIRED`、`NOT_SUBMITTED`、`IDEMPOTENCY_CONFLICT`、`DELETION_IMPACT_CHANGED`、`IMPORT_PREVIEW_STALE` |
+| 410 / 412 / 428 | `RESOURCE_GONE` 或确认凭证到期、`VERSION_CONFLICT`、`VERSION_REQUIRED`。资源修订号用强 ETag，修改携带 `If-Match` |
+| 413 / 415 / 422 | `PAYLOAD_TOO_LARGE`、`UNSUPPORTED_MEDIA`、`INVALID_CONTENT`、`OUTSIDE_TEACHING_WEEKS` |
+| 429 / 500 | `RATE_LIMITED`、`INTERNAL_ERROR` |
+
+创建操作的 `Idempotency-Key` 绑定本人、操作、路径资源及规范化输入，异参返回 409。普通创建重放返回已创建资源，资源已清理时使用 410。同一草稿确认和同一练习交卷有独立的数据库业务键。收到超时或断网时按原操作标识重试。时间点采用 UTC RFC 3339（以 Z 结尾），时间筛选通常用左闭右开区间。考试倒计时按上海日期相减，当天按开始和结束时间切换状态，取消优先。
+
+列表默认 20 条、最大 100 条，正文为 `{items, nextCursor}`。排序键包含唯一 ID，游标绑定本人、筛选条件和排序方式。末页 `nextCursor=null`。列表为实时读，更新排序键后重新从首页刷新。课程与时间筛选使用本人条件及复合索引，服务端用键集边界继续下一页。
+
+| 查询 | 排序与主要索引 |
+| --- | --- |
+| 学期、课程 | 学期 `first_monday DESC, id DESC`；课程 `archived_at, id`。使用 `ix_semester_page`、`ix_course_page`、`ix_course_owner_page` |
+| 课表、考试 | 课表按周内日和节次，`ix_schedule_week`；考试 `starts_at, id`，`ix_exam_page`、`ix_exam_course_page` |
+| 待办 | 按完成时间、截止时间和 ID 顺序，系列实例由唯一键检查，`ix_todo_page`、`ix_todo_course_page` |
+| 文件任务、导入稿、试卷 | 任务按创建时间倒序，草稿与试卷按更新时间倒序，末位 ID 同向；`ix_job_page`、`ix_draft_page`、`ix_paper_page`、`ix_paper_course_page`。卷版本按版本号降序 |
+| 练习和统计 | 练习按 `updated_at DESC, id DESC`，提交时间窗使用 `ix_submission_time`。练习页使用 `ix_practice_page`、`ix_practice_status_page`、`ix_practice_course_page`、`ix_practice_paper_page` |
+| 错题与历史作答 | 高频以 `wrong_count DESC, last_wrong_at DESC, id DESC` 排序，最近以时间及 ID 倒序；`ix_wrong_frequency`、`ix_wrong_status_frequency`、`ix_wrong_course_frequency`、`ix_wrong_paper_frequency`、`ix_wrong_recent`。题型可追加过滤，原题历史用 `ix_item_history` 查已交卷题项并以题项 ID 倒序 |
+
+## 复验
+
+V1 已在第 06 步执行，保留原脚本和校验和。空库由 Flyway 依次应用 [V1 探针](../zhixu-server/src/main/resources/db/migration/V1__bootstrap_probe.sql) 与 [V2 业务基线](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)。部署迁移从此仅追加版本。旧校园一站的微服务数据库拥有各自版本历史，导入走明确的转换与业务契约。
+
+使用 [Windows 隔离冒烟脚本](../scripts/smoke-windows.ps1) 或 [Linux 隔离库说明](setup.md#linux-构建及开发库复验) 验证。Windows 示例中的路径和端口选本机的 ASCII 临时目录和空闲端口。
+
+```powershell
+pwsh -NoProfile -File scripts/smoke-windows.ps1 -MySqlHome C:/tools/mysql-8.4 -ScratchRoot C:/tmp -DbPort 13407 -HttpPort 18407
+npx --yes @redocly/cli@2.99.0 lint --extends=minimal docs/openapi.yaml
+```
+
+[数据库集成用例](../zhixu-server/src/test/java/com/zhixu/DatabaseSmokeIT.java) 覆盖双用户同名课程及位置相同的题目、同卷分节重号、跨用户和同用户跨课程外键、空课程绕过、归档保留、重复提交与错题约束，以及带分页边界的 `EXPLAIN`。请求响应示例包含在 OpenAPI，实际执行结果与剩余依赖见 [进度记录](progress.md)。

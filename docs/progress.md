@@ -89,3 +89,25 @@
 - IDEA 2025.3.4 的项目配置已核对，窗口与最近项目显示待复核。微信开发者工具 CLI 启动提示缺少 Electron，工具内编译和真机待测。当前环境没有 Docker CLI，WSL 查询受限，Linux Compose、生产启动、TLS 和 2 核 2 GB 容量待实测。
 - 下一步第 07 步定义 ER 图、数据字典、OpenAPI 和 V2 业务迁移，验证双用户同名资源、复合所有权与跨用户关联。既有校园一站数据的 ID 映射和导入方式仍需明确。解析实施依赖草稿与来源契约、较复杂中文样卷、私有存储与资源限额。
 - 第 09–10 步依赖知序 AppID、会话和 TDesign 运行时验证。正式发布依赖个人主体、名称、服务类目、备案、HTTPS 和合法域名。
+
+## 第 07 步 · 数据模型与接口契约 · 2026-12-29
+
+### 完成情况与修改文件
+
+- 工作区指定的 `zhixu-docs/` 缺失。从桌面读到两份同名指南，并核对第 06 步记录、PRD、页面原型和现有迁移。沿用 `D:/ZhiXu/.local/知序` 的单体工程，基线 `a9d80ba` 与目标 GitHub 仓库 `main` 一致。本步提交范围为知序的独立检出。
+- [数据模型](model.md) 提供 27 张业务表的 Mermaid ER 图、数据字典、删除及归档策略、查询索引和 API 约定。确定课程可恢复归档、考试绑定稳定试卷 ID、试卷发布快照、题项级错题去重、交卷回执和匿名迁移映射。
+- [OpenAPI](openapi.yaml) 定义 56 个路径、80 个操作，覆盖原型列出的全部 63 个不同操作。包含微信登录、建课、考试选卷、文本导入、开始练习、保存答案、交卷、自评和清理回执等示例。
+- [V2 业务迁移](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql) 追加用户、教务、导入、题库、练习、错题、迁移与删除实体，建立复合所有权、唯一键及分页索引。V1 的 Git blob 仍为 `1193ad191cf49843f67a3a2e767196aa6914a6a0`。[数据库集成测试](../zhixu-server/src/test/java/com/zhixu/DatabaseSmokeIT.java) 补齐本步验收。
+
+### 测试与证据
+
+- [Windows 隔离脚本](../scripts/smoke-windows.ps1) 使用 MySQL 8.4.13.1、独立 ASCII 数据目录和回环端口 13407。迁移前两个 schema 表数合计为 0，Flyway 12.11.0 在两库均成功应用 V1、V2，打包 JAR 在 18407 返回 UP。Java 17 与 Maven Wrapper 下 `-Pmysql-smoke verify` 的 4 项测试全部通过。
+- 实际插入两个用户的同名「高等数学」、各自同号题以及同卷分节重号。跨用户学期、排课、试卷和提交引用均被拒绝，同账号跨课程绑卷、空课程绑卷和题项错版也被拒绝。归档后的课程仍保有考试引用。同次练习重复入库提交、同题重复错题聚合、重复错题贡献及重复待办实例均命中唯一键。
+- 两种带时间并列的游标查询实测各返回 20 条边界正确的记录。无索引提示的 `EXPLAIN` 分别选择 `ix_exam_page` 和 `ix_paper_course_page`，均为 range 且无 filesort。证据见 `zhixu-server/target/failsafe-reports/` 及本机 `D:/ZhiXu/.local/step07-validation/mysql-acceptance.log`。
+- Redocly CLI 2.99.0 校验 OpenAPI 3.1 通过，零告警。Ajv 8.21.0 校验 53 个不同示例均符合对应 schema。按原型核对操作覆盖，按 V2 表名核对 ER 图与数据字典完整性。Mermaid 11.15.0 在本机无界面 Chrome 中渲染成功，SVG 位于 `D:/ZhiXu/.local/step07-validation/zhixu-er.svg`。
+
+### 遗留问题与下一步
+
+- 第 08 步实现统一校验与错误映射、请求号、修订号、幂等记录、日志脱敏及 CI 契约检查。第 09 步接入知序专用 AppID、真实微信换码与会话。各业务模块实现后继续验证 HTTP 级双账号权限、并发交卷、个人数据清理及真机行为。
+- 第 11–13 步验证旧课表课程归并和课次展开、旧考试补关联、重复待办转换及匿名迁移。第 15–17 步接入私有存储、文件与结构限额、任务租约与清理，并扩充复杂中文样卷。
+- 正式发布仍依赖个人主体、知序名称、服务类目、备案、HTTPS 合法域名、Linux 2 核 2 GB 容量和备份恢复实测。

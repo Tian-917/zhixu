@@ -1,0 +1,6926 @@
+openapi: 3.1.0
+info:
+  title: 知序首发 API
+  version: 1.0.0
+  description: |-
+    第 07 步接口契约。路径使用同源 /api/v1，数据只向本人开放。
+    默认使用 Bearer 会话。所有响应带 X-Request-Id。所有 ID 用十进制字符串，时间点用 UTC RFC 3339，纯日期和节次按 Asia/Shanghai。
+    PATCH 中省略字段保留原值，显式 null 只用于 schema 允许的清空字段。集合返回空数组，列表到末页时 nextCursor 为 null。
+    游标绑定本人、过滤条件和排序，失效时回到第一页。关联项不存在或不属于本人一律 404。
+    资源版本通过 revision 和 ETag 返回。If-Match 缺失返回 428，版本过期返回 412。状态冲突返回 409。
+    幂等键限于当前用户和操作。相同键与相同参数重放已有资源，异参返回 409。交卷和确认导入另以业务资源去重。
+servers:
+  - url: /api/v1
+security:
+  - SessionToken: []
+tags:
+  - name: 账号与数据
+    description: 微信会话、匿名日程迁移和个人数据管理。
+  - name: 学期与课表
+    description: 教学周、节次与排课。
+  - name: 课程
+    description: 个人课程及关联资源。
+  - name: 待办
+    description: 独立待办与每周重复实例。
+  - name: 考试
+    description: 考试安排、冲突确认和复习关联。
+  - name: 文件与导入
+    description: 私有文件、解析任务和导入校对。
+  - name: 试卷
+    description: 个人试卷的编辑、发布及版本。
+  - name: 练习与判分
+    description: 保存作答、交卷及自评。
+  - name: 错题
+    description: 错题归集、历史与掌握状态。
+  - name: 首页与统计
+    description: 首页卡片与本人学习统计。
+paths:
+  /auth/wechat:
+    post:
+      tags:
+        - 账号与数据
+      summary: 微信登录
+      operationId: wechatLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WechatLogin"
+            example:
+              code: example-wechat-code
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResult"
+              example:
+                accessToken: example-session-token
+                expiresAt: 2027-03-05T12:30:00Z
+                user:
+                  id: "101"
+                  currentSemesterId: "111"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /me:
+    get:
+      tags:
+        - 账号与数据
+      summary: 读取当前账号
+      operationId: getMe
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+              example:
+                id: "101"
+                currentSemesterId: "111"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /auth/logout:
+    post:
+      tags:
+        - 账号与数据
+      summary: 撤销当前会话
+      operationId: logout
+      description: 撤销成功返回 204。客户端随后清除该账号的令牌及页面缓存。
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /me/current-semester:
+    put:
+      tags:
+        - 学期与课表
+      summary: 设置或清空当前学期
+      operationId: setCurrentSemester
+      description: 对用户行串行加锁并一次切换。相同目标重试返回同一当前学期。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CurrentSemesterInput"
+            example:
+              semesterId: "111"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /me/data-summary:
+    get:
+      tags:
+        - 账号与数据
+      summary: 预览账号数据范围
+      operationId: getDataSummary
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /me/deletion-requests:
+    post:
+      tags:
+        - 账号与数据
+      summary: 确认数据清理或注销
+      operationId: requestDeletion
+      description: 先保存自选的回执 ID 和凭证，再发起请求。相同回执 ID、凭证和范围重复请求复用；注销接受后立刻撤销会话。
+      parameters:
+        - $ref: "#/components/parameters/ReceiptToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeletionInput"
+            example:
+              scope: ACCOUNT
+              receiptId: 9a7782a9-c344-4a47-b51b-58851e593870
+              confirm: true
+      responses:
+        "202":
+          description: 已接受，随后异步处理。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionReceipt"
+              example:
+                id: 9a7782a9-c344-4a47-b51b-58851e593870
+                scope: ACCOUNT
+                status: PENDING
+                createdAt: 2027-03-04T12:30:00Z
+                expiresAt: 2027-04-03T12:30:00Z
+                finishedAt: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /deletion-receipts/{receiptId}:
+    get:
+      tags:
+        - 账号与数据
+      summary: 查询清理回执
+      operationId: getDeletionReceipt
+      description: 仅向相符的回执凭证返回完成状态。不存在或凭证不匹配返回 404。凭证过期时清除本机回执。
+      security:
+        - ReceiptToken: []
+      parameters:
+        - name: receiptId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 9a7782a9-c344-4a47-b51b-58851e593870
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletionReceipt"
+              example:
+                id: 9a7782a9-c344-4a47-b51b-58851e593870
+                scope: ACCOUNT
+                status: PENDING
+                createdAt: 2027-03-04T12:30:00Z
+                expiresAt: 2027-04-03T12:30:00Z
+                finishedAt: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /local-imports:
+    post:
+      tags:
+        - 账号与数据
+      summary: 预览匿名日程迁移
+      operationId: previewLocalImport
+      description: 仅预览并保存待确认批次；未关联课程的旧考试可保留为待补关联。
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalImportInput"
+            example:
+              datasetKey: device-export-01
+              semesters: []
+              courses: []
+              schedules: []
+              todos: []
+              exams:
+                - legacyId: loc-exam-1
+                  title: 高数期末
+                  courseLegacyId: null
+                  startsAt: 2027-06-25T01:00:00Z
+                  endsAt: 2027-06-25T03:00:00Z
+                  cancelledAt: null
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalImportBatch"
+              example:
+                id: "901"
+                revision: 1
+                status: PREVIEW
+                expiresAt: 2027-03-05T12:30:00Z
+                conflicts: []
+                mappings: []
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalImportBatch"
+              example:
+                id: "901"
+                revision: 1
+                status: PREVIEW
+                expiresAt: 2027-03-05T12:30:00Z
+                conflicts: []
+                mappings: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /local-imports/{id}:
+    get:
+      tags:
+        - 账号与数据
+      summary: 查看迁移批次或回执
+      operationId: getLocalImport
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalImportBatch"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /local-imports/{id}/confirm:
+    post:
+      tags:
+        - 账号与数据
+      summary: 按预览确认迁移
+      operationId: confirmLocalImport
+      description: 成功后重放同一确认返回原映射。确认时复查目标归属及预览冲突，当前设备的原记录由客户端保留。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalImportConfirm"
+            example:
+              resolutions: []
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalImportBatch"
+              example:
+                id: "901"
+                revision: 2
+                status: CONFIRMED
+                expiresAt: 2027-03-05T12:30:00Z
+                conflicts: []
+                mappings:
+                  - type: EXAM
+                    legacyId: loc-exam-1
+                    targetId: "321"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /semesters:
+    get:
+      tags:
+        - 学期与课表
+      summary: 分页查询学期
+      operationId: listSemesters
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SemesterPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 学期与课表
+      summary: 创建学期与节次
+      operationId: createSemester
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SemesterInput"
+            example:
+              name: 2027 春季
+              firstMonday: 2027-03-01
+              totalWeeks: 18
+              slots:
+                - slotNo: 1
+                  startsAt: 08:00
+                  endsAt: 08:45
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Semester"
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Semester"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /semesters/{id}:
+    get:
+      tags:
+        - 学期与课表
+      summary: 读取学期与节次
+      operationId: getSemester
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Semester"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 学期与课表
+      summary: 更新学期与节次
+      operationId: updateSemester
+      description: slots 提供时全量替换；若删除已引用节次、缩短周数使现存课次失效，返回 409。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SemesterPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Semester"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /timetable:
+    get:
+      tags:
+        - 学期与课表
+      summary: 查询指定教学周课表
+      operationId: getTimetable
+      description: semesterId 缺省使用当前学期，无当前学期返回 404 NO_CURRENT_SEMESTER；超出教学周返回 422 OUTSIDE_TEACHING_WEEKS。按单双周过滤并标记同日节次重叠。
+      parameters:
+        - $ref: "#/components/parameters/SemesterId"
+        - name: week
+          in: query
+          description: 从首个教学周开始计数。省略时按上海日期算本周。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timetable"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /courses:
+    get:
+      tags:
+        - 课程
+      summary: 分页查询课程
+      operationId: listCourses
+      parameters:
+        - $ref: "#/components/parameters/SemesterId"
+        - name: status
+          in: query
+          description: 默认 ACTIVE。
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - ARCHIVED
+              - ALL
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 课程
+      summary: 创建课程
+      operationId: createCourse
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseInput"
+            example:
+              semesterId: "111"
+              name: 高等数学
+              teacher: 张老师
+              color: "#3A6351"
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+              example:
+                id: "121"
+                semesterId: "111"
+                name: 高等数学
+                teacher: 张老师
+                color: "#3A6351"
+                location: null
+                archivedAt: null
+                revision: 1
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+              example:
+                id: "121"
+                semesterId: "111"
+                name: 高等数学
+                teacher: 张老师
+                color: "#3A6351"
+                location: null
+                archivedAt: null
+                revision: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /courses/{id}:
+    get:
+      tags:
+        - 课程
+      summary: 读取课程
+      operationId: getCourse
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 课程
+      summary: 编辑、归档或恢复课程
+      operationId: updateCourse
+      description: 归档保留课程下已有历史和进行中练习，阻止新增活动关联。恢复课程保留各子资源自己的归档状态。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CoursePatch"
+            example:
+              archived: true
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /courses/{id}/summary:
+    get:
+      tags:
+        - 课程
+      summary: 聚合课程资源和复习入口
+      operationId: getCourseSummary
+      description: 试卷、待办和考试为各自列表的最多十条预览。来源考试未绑定有效可练卷时 reviewPaper 为 null。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: examId
+          in: query
+          description: 指定本人且属于本课程的来源考试。
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /courses/{id}/schedules:
+    post:
+      tags:
+        - 学期与课表
+      summary: 增加课程排课
+      operationId: createSchedule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScheduleInput"
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Schedule"
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Schedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /schedules/{id}:
+    get:
+      tags:
+        - 学期与课表
+      summary: 读取排课
+      operationId: getSchedule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Schedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 学期与课表
+      summary: 修改排课
+      operationId: updateSchedule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchedulePatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Schedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 学期与课表
+      summary: 删除排课
+      operationId: deleteSchedule
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /todos:
+    get:
+      tags:
+        - 待办
+      summary: 分页查询待办和重复实例
+      operationId: listTodos
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: view
+          in: query
+          description: 默认 ACTIVE。TODAY 按上海日历，OVERDUE 仅未完成。
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - TODAY
+              - FUTURE
+              - NO_DEADLINE
+              - OVERDUE
+              - COMPLETED
+              - ALL
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 待办
+      summary: 新建普通或复习待办
+      operationId: createTodo
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoInput"
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /todos/{id}:
+    get:
+      tags:
+        - 待办
+      summary: 读取一次待办
+      operationId: getTodo
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 待办
+      summary: 更新本次待办、完成或撤销
+      operationId: updateTodo
+      description: 重复实例只改本次。已达到目标完成状态时重放同一请求返回现状。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoPatch"
+            example:
+              completed: true
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 待办
+      summary: 删除本次待办
+      operationId: deleteTodo
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /todo-series:
+    post:
+      tags:
+        - 待办
+      summary: 新建每周待办系列
+      operationId: createTodoSeries
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoSeriesInput"
+            example:
+              template:
+                title: 整理高数错题
+                courseId: "121"
+                priority: NORMAL
+              firstDate: 2027-03-04
+              localTime: 20:30
+              lastDate: null
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoSeries"
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /todo-series/{id}:
+    get:
+      tags:
+        - 待办
+      summary: 读取重复待办系列
+      operationId: getTodoSeries
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 待办
+      summary: 修改本次及后续重复待办
+      operationId: updateTodoSeries
+      description: 服务端以原实例为界拆分系列。已完成实例保留，响应为新系列。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: fromOccurrenceAt
+          in: query
+          description: 锚定原实例时间，仅改这次及后续未完成实例。
+          required: true
+          schema:
+            type: string
+            format: date-time
+            pattern: Z$
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoSeriesPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 待办
+      summary: 停止本次及后续重复待办
+      operationId: stopTodoSeries
+      description: 删除范围为尚未完成的本次及后续实例，已经完成的实例保留。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: fromOccurrenceAt
+          in: query
+          description: 锚定原实例时间，仅改这次及后续未完成实例。
+          required: true
+          schema:
+            type: string
+            format: date-time
+            pattern: Z$
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /exams:
+    get:
+      tags:
+        - 考试
+      summary: 分页查询考试
+      operationId: listExams
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: month
+          in: query
+          description: 按上海时间与该日历月相交。
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        - name: status
+          in: query
+          description: 筛选当前业务状态。
+          schema:
+            type: string
+            enum:
+              - UPCOMING
+              - IN_PROGRESS
+              - ENDED
+              - CANCELLED
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExamPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 考试
+      summary: 新建考试及首选复习卷
+      operationId: createExam
+      description: 半开区间与本账号未取消考试重叠时返回 409 EXAM_OVERLAP，details 给 conflictId 对应的 resourceId。用户确认后用 acceptOverlap=true 创建。
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExamInput"
+            example:
+              title: 高等数学期末考试
+              courseId: "121"
+              reviewPaperId: "421"
+              startsAt: 2027-06-25T01:00:00Z
+              endsAt: 2027-06-25T03:00:00Z
+              location: 教学楼 201
+              seat: A08
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exam"
+              example:
+                title: 高等数学期末考试
+                courseId: "121"
+                reviewPaperId: "421"
+                startsAt: 2027-06-25T01:00:00Z
+                endsAt: 2027-06-25T03:00:00Z
+                location: 教学楼 201
+                seat: A08
+                id: "321"
+                note: null
+                status: UPCOMING
+                cancelledAt: null
+                remainingDays: 113
+                revision: 1
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exam"
+              example:
+                title: 高等数学期末考试
+                courseId: "121"
+                reviewPaperId: "421"
+                startsAt: 2027-06-25T01:00:00Z
+                endsAt: 2027-06-25T03:00:00Z
+                location: 教学楼 201
+                seat: A08
+                id: "321"
+                note: null
+                status: UPCOMING
+                cancelledAt: null
+                remainingDays: 113
+                revision: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: 资源不存在、不可见或父子关系不匹配。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: NOT_FOUND
+                message: 找不到指定课程内的复习卷。
+                requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /exams/{id}:
+    get:
+      tags:
+        - 考试
+      summary: 读取考试和复习关联
+      operationId: getExam
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exam"
+              example:
+                title: 高等数学期末考试
+                courseId: "121"
+                reviewPaperId: "421"
+                startsAt: 2027-06-25T01:00:00Z
+                endsAt: 2027-06-25T03:00:00Z
+                location: 教学楼 201
+                seat: A08
+                id: "321"
+                note: null
+                status: UPCOMING
+                cancelledAt: null
+                remainingDays: 113
+                revision: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 考试
+      summary: 编辑考试、补关联或取消
+      operationId: updateExam
+      description: 编辑冲突检测排除本考试；换课时同次提供新课程内的复习卷或清空旧绑定。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExamPatch"
+            example:
+              reviewPaperId: null
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exam"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 考试
+      summary: 删除考试
+      operationId: deleteExam
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /files:
+    post:
+      tags:
+        - 文件与导入
+      summary: 上传私有文件并排队
+      operationId: uploadFile
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/FileUpload"
+            encoding:
+              file:
+                contentType: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileAccepted"
+              example:
+                file:
+                  id: "201"
+                  originalName: 高数复习.docx
+                  mediaType: DOCX
+                  sizeBytes: 6240
+                  status: READY
+                  expiresAt: 2027-03-05T12:30:00Z
+                job:
+                  id: "211"
+                  fileId: "201"
+                  courseId: "121"
+                  status: QUEUED
+                  progressPercent: 0
+                  attempt: 0
+                  draftId: null
+                  failure: null
+                  updatedAt: 2027-03-04T12:30:00Z
+        "202":
+          description: 已接受，随后异步处理。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileAccepted"
+              example:
+                file:
+                  id: "201"
+                  originalName: 高数复习.docx
+                  mediaType: DOCX
+                  sizeBytes: 6240
+                  status: READY
+                  expiresAt: 2027-03-05T12:30:00Z
+                job:
+                  id: "211"
+                  fileId: "201"
+                  courseId: "121"
+                  status: QUEUED
+                  progressPercent: 0
+                  attempt: 0
+                  draftId: null
+                  failure: null
+                  updatedAt: 2027-03-04T12:30:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /files/{id}:
+    get:
+      tags:
+        - 文件与导入
+      summary: 读取本人文件状态
+      operationId: getFile
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoredFile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 文件与导入
+      summary: 清理原文件和未确认导入
+      operationId: deleteFile
+      description: 终止活动任务，删除待校对稿和原文件。已确认试卷仍可使用。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /files/{id}/content:
+    get:
+      tags:
+        - 文件与导入
+      summary: 读取本人原文件
+      operationId: readFileContent
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 通过认证后流式读取原文件。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              schema:
+                const: private, no-store
+            Content-Disposition:
+              schema:
+                type: string
+              description: 服务端生成的安全下载文件名。
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /parse-jobs:
+    get:
+      tags:
+        - 文件与导入
+      summary: 分页查询本人解析任务
+      operationId: listParseJobs
+      parameters:
+        - name: status
+          in: query
+          description: 按任务状态筛选。
+          schema:
+            type: string
+            enum:
+              - QUEUED
+              - RUNNING
+              - REVIEW
+              - CONFIRMED
+              - FAILED
+              - CANCELLED
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseJobPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /parse-jobs/{id}:
+    get:
+      tags:
+        - 文件与导入
+      summary: 读取解析进度和失败原因
+      operationId: getParseJob
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /parse-jobs/{id}/retry:
+    post:
+      tags:
+        - 文件与导入
+      summary: 重试可恢复的解析任务
+      operationId: retryParseJob
+      description: 同一任务重新排队。过期原件应重新上传，扫描件应改用文字版或手录。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/RequestKey"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /parse-jobs/{id}/cancel:
+    post:
+      tags:
+        - 文件与导入
+      summary: 取消解析并撤销剩余写入
+      operationId: cancelParseJob
+      description: 待校对任务取消后同步作废对应草稿。已确认任务返回 409。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /drafts:
+    get:
+      tags:
+        - 文件与导入
+      summary: 分页查询文本和文件导入草稿
+      operationId: listImportDrafts
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: status
+          in: query
+          description: 按草稿状态筛选。
+          schema:
+            type: string
+            enum:
+              - REVIEW
+              - CONFIRMED
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraftPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /drafts/text:
+    post:
+      tags:
+        - 文件与导入
+      summary: 粘贴文本生成待校对稿
+      operationId: previewTextImport
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftTextInput"
+            example:
+              courseId: "121"
+              title: 高等数学期末复习
+              text: |-
+                一、单选题
+                1. 函数 x² 的导数是？
+                A. 2x
+                B. x
+                参考答案
+                一、单选题
+                1. A
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraft"
+              example:
+                id: "221"
+                courseId: "121"
+                parseJobId: null
+                sourceType: TEXT
+                title: 高等数学期末复习
+                status: REVIEW
+                revision: 1
+                sourceExcerpt: 一、单选题
+                paperId: null
+                expiresAt: 2027-03-05T12:30:00Z
+                candidates:
+                  - key: q1
+                    question:
+                      type: SINGLE
+                      stem: 函数 x² 的导数是什么？
+                      maxScore: 2
+                      options:
+                        - key: a2x
+                          body: 2x
+                        - key: bx
+                          body: x
+                      referenceAnswer:
+                        optionKeys:
+                          - a2x
+                      autoRule: EXACT
+                      explanation: 应用幂函数求导规则。
+                    source:
+                      kind: TEXT
+                      section: 一、单选题
+                      originalNumber: "1"
+                      firstLine: 2
+                      lastLine: 4
+                    answerSource:
+                      kind: TEXT
+                      section: 一、单选题
+                      originalNumber: "1"
+                      firstLine: 7
+                      lastLine: 7
+                    status: READY
+                    issues: []
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraft"
+              example:
+                id: "221"
+                courseId: "121"
+                parseJobId: null
+                sourceType: TEXT
+                title: 高等数学期末复习
+                status: REVIEW
+                revision: 1
+                sourceExcerpt: 一、单选题
+                paperId: null
+                expiresAt: 2027-03-05T12:30:00Z
+                candidates:
+                  - key: q1
+                    question:
+                      type: SINGLE
+                      stem: 函数 x² 的导数是什么？
+                      maxScore: 2
+                      options:
+                        - key: a2x
+                          body: 2x
+                        - key: bx
+                          body: x
+                      referenceAnswer:
+                        optionKeys:
+                          - a2x
+                      autoRule: EXACT
+                      explanation: 应用幂函数求导规则。
+                    source:
+                      kind: TEXT
+                      section: 一、单选题
+                      originalNumber: "1"
+                      firstLine: 2
+                      lastLine: 4
+                    answerSource:
+                      kind: TEXT
+                      section: 一、单选题
+                      originalNumber: "1"
+                      firstLine: 7
+                      lastLine: 7
+                    status: READY
+                    issues: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /drafts/{id}:
+    get:
+      tags:
+        - 文件与导入
+      summary: 读取导入校对稿
+      operationId: getImportDraft
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 文件与导入
+      summary: 校对并替换候选题
+      operationId: editImportDraft
+      description: candidates 提供时按数组顺序全量替换，包括拆分、合并、排除及缺答案。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 文件与导入
+      summary: 撤销未确认导入稿
+      operationId: deleteImportDraft
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /drafts/{id}/confirm:
+    post:
+      tags:
+        - 文件与导入
+      summary: 确认导入并发布首版
+      operationId: confirmImportDraft
+      description: 至少一条结构有效的 READY 题。锁定草稿后确认，已确认时同一草稿返回同一试卷及首版 ID。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftConfirmation"
+              example:
+                draftId: "221"
+                paperId: "421"
+                paperVersionId: "431"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers:
+    get:
+      tags:
+        - 试卷
+      summary: 分页查询本人试卷
+      operationId: listPapers
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - name: status
+          in: query
+          description: 按试卷状态筛选。
+          schema:
+            type: string
+            enum:
+              - DRAFT
+              - ACTIVE
+              - ARCHIVED
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 试卷
+      summary: 新建空白试卷草稿
+      operationId: createPaper
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaperInput"
+            example:
+              courseId: "121"
+              title: 高等数学期末复习
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+              example:
+                id: "421"
+                courseId: "121"
+                title: 高等数学期末复习
+                status: DRAFT
+                currentVersionId: null
+                draftVersionId: "431"
+                archivedAt: null
+                updatedAt: 2027-03-04T12:30:00Z
+                revision: 1
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+              example:
+                id: "421"
+                courseId: "121"
+                title: 高等数学期末复习
+                status: DRAFT
+                currentVersionId: null
+                draftVersionId: "431"
+                archivedAt: null
+                updatedAt: 2027-03-04T12:30:00Z
+                revision: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}:
+    get:
+      tags:
+        - 试卷
+      summary: 读取试卷元信息
+      operationId: getPaper
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 试卷
+      summary: 归档或恢复试卷
+      operationId: updatePaper
+      description: 归档试卷停止新练习，正在进行的练习可交卷。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaperPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 试卷
+      summary: 确认并彻底删除试卷
+      operationId: deletePaper
+      description: 持确认凭证并核对当前影响范围。清理版本、练习、错题后重新统计，原考试及普通待办保留。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Confirmation"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/versions:
+    get:
+      tags:
+        - 试卷
+      summary: 分页查询试卷草稿及历史版本
+      operationId: listPaperVersions
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperVersionPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/versions/{versionId}:
+    get:
+      tags:
+        - 试卷
+      summary: 在试卷编辑区查看指定版本
+      operationId: getPaperVersion
+      description: 本人编辑与预览入口，显式包含参考答案与解析。
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperVersionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/draft:
+    get:
+      tags:
+        - 试卷
+      summary: 读取当前编辑草稿
+      operationId: getPaperDraft
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              description: 试卷 revision 的强 ETag，用于保存草稿和发布。
+              schema:
+                type: string
+                pattern: ^"[1-9][0-9]*"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperVersionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+      description: ETag 取试卷的 revision，用于保存草稿和发布。
+    put:
+      tags:
+        - 试卷
+      summary: 保存草稿和题目顺序
+      operationId: savePaperDraft
+      description: If-Match 使用试卷当前 revision。若只有已发布版本，创建新草稿；保存草稿同时递增试卷 revision，返回试卷 ETag。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaperDraftInput"
+            example:
+              title: 高等数学期末复习
+              instructions: null
+              questions:
+                - type: SINGLE
+                  stem: 函数 x² 的导数是什么？
+                  maxScore: 2
+                  options:
+                    - key: a2x
+                      body: 2x
+                    - key: bx
+                      body: x
+                  referenceAnswer:
+                    optionKeys:
+                      - a2x
+                  autoRule: EXACT
+                  explanation: 应用幂函数求导规则。
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperVersionDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/publish:
+    post:
+      tags:
+        - 试卷
+      summary: 发布本人可练版本
+      operationId: publishPaper
+      description: If-Match 使用试卷当前 revision，返回发布后的试卷 ETag。原有练习继续使用旧版。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/RequestKey"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/copy:
+    post:
+      tags:
+        - 试卷
+      summary: 复制指定版本为新试卷草稿
+      operationId: copyPaper
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaperCopyInput"
+            example:
+              versionId: "431"
+              title: 高数复习副本
+              courseId: "121"
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /papers/{id}/deletion-preview:
+    get:
+      tags:
+        - 试卷
+      summary: 预览彻底删除影响
+      operationId: previewPaperDeletion
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaperDeletionPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices:
+    get:
+      tags:
+        - 练习与判分
+      summary: 分页查询进行中练习与历史
+      operationId: listPractices
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/PaperId"
+        - name: status
+          in: query
+          description: 按练习状态筛选。
+          schema:
+            type: string
+            enum:
+              - IN_PROGRESS
+              - SUBMITTED
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    post:
+      tags:
+        - 练习与判分
+      summary: 开始原卷练习或单题重练
+      operationId: startPractice
+      description: 原卷按当前发布版本创建。错题重练固定到原题版本，建立独立练习。已归档课程或试卷返回 409。
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PracticeCreate"
+            example:
+              paperId: "421"
+              mode: ORDERED
+      responses:
+        "200":
+          description: 重放同一操作的已有结果。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeDetail"
+              example:
+                practice:
+                  id: "601"
+                  courseId: "121"
+                  paperId: "421"
+                  paperVersionId: "431"
+                  paperTitle: 高等数学期末复习
+                  mode: ORDERED
+                  status: IN_PROGRESS
+                  currentPosition: 1
+                  itemCount: 1
+                  answeredCount: 0
+                  revision: 1
+                  updatedAt: 2027-03-04T12:30:00Z
+                items:
+                  - id: "611"
+                    position: 1
+                    type: SINGLE
+                    stem: 函数 x² 的导数是什么？
+                    maxScore: 2
+                    options:
+                      - key: a2x
+                        body: 2x
+                      - key: bx
+                        body: x
+                    answer: null
+                    answerRevision: 0
+        "201":
+          description: 资源已创建。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeDetail"
+              example:
+                practice:
+                  id: "601"
+                  courseId: "121"
+                  paperId: "421"
+                  paperVersionId: "431"
+                  paperTitle: 高等数学期末复习
+                  mode: ORDERED
+                  status: IN_PROGRESS
+                  currentPosition: 1
+                  itemCount: 1
+                  answeredCount: 0
+                  revision: 1
+                  updatedAt: 2027-03-04T12:30:00Z
+                items:
+                  - id: "611"
+                    position: 1
+                    type: SINGLE
+                    stem: 函数 x² 的导数是什么？
+                    maxScore: 2
+                    options:
+                      - key: a2x
+                        body: 2x
+                      - key: bx
+                        body: x
+                    answer: null
+                    answerRevision: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices/{id}:
+    get:
+      tags:
+        - 练习与判分
+      summary: 读取固定题序和已保存进度
+      operationId: getPractice
+      description: 响应只含题面、用户作答和进度。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeDetail"
+              example:
+                practice:
+                  id: "601"
+                  courseId: "121"
+                  paperId: "421"
+                  paperVersionId: "431"
+                  paperTitle: 高等数学期末复习
+                  mode: ORDERED
+                  status: IN_PROGRESS
+                  currentPosition: 1
+                  itemCount: 1
+                  answeredCount: 0
+                  revision: 1
+                  updatedAt: 2027-03-04T12:30:00Z
+                items:
+                  - id: "611"
+                    position: 1
+                    type: SINGLE
+                    stem: 函数 x² 的导数是什么？
+                    maxScore: 2
+                    options:
+                      - key: a2x
+                        body: 2x
+                      - key: bx
+                        body: x
+                    answer: null
+                    answerRevision: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices/{id}/answers/{itemId}:
+    put:
+      tags:
+        - 练习与判分
+      summary: 按题目版本号保存或清空作答
+      operationId: saveAnswer
+      description: expectedRevision=0 表示该题还没有保存记录。旧请求与当前内容相同可重放，内容不同时返回 409 ANSWER_VERSION_CONFLICT。
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/Id"
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnswerInput"
+            example:
+              expectedRevision: 0
+              answer:
+                optionKeys:
+                  - bx
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnswerSaved"
+              example:
+                itemId: "611"
+                answer:
+                  optionKeys:
+                    - bx
+                answerRevision: 1
+                practiceRevision: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 当前资源状态或幂等键与请求冲突。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: ANSWER_VERSION_CONFLICT
+                message: 该题已有较新的答案，请先同步。
+                requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices/{id}/position:
+    patch:
+      tags:
+        - 练习与判分
+      summary: 记录续答题位
+      operationId: updatePracticePosition
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionInput"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Practice"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices/{id}/submit:
+    post:
+      tags:
+        - 练习与判分
+      summary: 确认交卷并返回唯一回执
+      operationId: submitPractice
+      description: 先查本人该练习既有回执，成功过则返回同一回执。首次交卷检查总修订号和漏答确认，在一笔事务完成提交、判分和错题入册。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/RequestKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitInput"
+            example:
+              expectedRevision: 2
+              acceptUnanswered: false
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+              example:
+                id: "631"
+                practiceId: "601"
+                submittedAt: 2027-03-04T12:30:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 当前资源状态或幂等键与请求冲突。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                code: UNANSWERED_CONFIRMATION_REQUIRED
+                message: 仍有未答题，请确认是否交卷。
+                requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /practices/{id}/result:
+    get:
+      tags:
+        - 练习与判分
+      summary: 读取交卷结果、参考答案和待办提示
+      operationId: getPracticeResult
+      description: 未交卷返回 409 NOT_SUBMITTED。统计随最新自评更新，提交回执保持稳定。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PracticeResult"
+              example:
+                submission:
+                  id: "631"
+                  practiceId: "601"
+                  submittedAt: 2027-03-04T12:30:00Z
+                practice:
+                  id: "601"
+                  courseId: "121"
+                  paperId: "421"
+                  paperVersionId: "431"
+                  paperTitle: 高等数学期末复习
+                  mode: ORDERED
+                  status: SUBMITTED
+                  currentPosition: 1
+                  itemCount: 1
+                  answeredCount: 1
+                  revision: 3
+                  updatedAt: 2027-03-04T12:30:00Z
+                gradedScore: 0
+                gradedMaxScore: 2
+                pendingSelfCount: 0
+                unansweredCount: 0
+                matchingTodoIds: []
+                items:
+                  - item:
+                      id: "611"
+                      position: 1
+                      type: SINGLE
+                      stem: 函数 x² 的导数是什么？
+                      maxScore: 2
+                      options:
+                        - key: a2x
+                          body: 2x
+                        - key: bx
+                          body: x
+                      answer:
+                        optionKeys:
+                          - bx
+                      answerRevision: 1
+                    grade:
+                      id: "641"
+                      practiceItemId: "611"
+                      status: AUTO
+                      score: 0
+                      revision: 1
+                    referenceAnswer:
+                      optionKeys:
+                        - a2x
+                    explanation: 应用幂函数求导规则。
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /grades/{id}:
+    patch:
+      tags:
+        - 练习与判分
+      summary: 保存或修正自评得分
+      operationId: selfGrade
+      description: 接受 PENDING_SELF 或 SELF 的题目，允许 0 至该题满分并更新错题贡献。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GradeInput"
+            example:
+              score: 1.5
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grade"
+              example:
+                id: "642"
+                practiceItemId: "612"
+                status: SELF
+                score: 1.5
+                revision: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /wrong-items:
+    get:
+      tags:
+        - 错题
+      summary: 分页查询错题
+      operationId: listWrongItems
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/PaperId"
+        - $ref: "#/components/parameters/QuestionType"
+        - name: status
+          in: query
+          description: 掌握状态。
+          schema:
+            type: string
+            enum:
+              - LEARNING
+              - MASTERED
+        - name: sort
+          in: query
+          description: 默认 FREQUENCY。
+          schema:
+            type: string
+            enum:
+              - FREQUENCY
+              - RECENT
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongItemPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /wrong-items/summary:
+    get:
+      tags:
+        - 错题
+      summary: 获取待掌握及已掌握数
+      operationId: getWrongSummary
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/PaperId"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /wrong-items/{id}:
+    get:
+      tags:
+        - 错题
+      summary: 读取错题详情和参考答案
+      operationId: getWrongItem
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    patch:
+      tags:
+        - 错题
+      summary: 保存笔记或更新掌握状态
+      operationId: updateWrongItem
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WrongPatch"
+            example:
+              status: MASTERED
+              note: 先确认幂指数。
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    delete:
+      tags:
+        - 错题
+      summary: 移出错题并清除笔记
+      operationId: removeWrongItem
+      description: 保留原练习和判分，后续新错答可以重新入册。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /wrong-items/{id}/attempts:
+    get:
+      tags:
+        - 错题
+      summary: 分页读取该题本人历史作答
+      operationId: listWrongAttempts
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongAttemptPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+      description: 已提交的题项按题项 ID 降序，包含可用作答和最新判分。
+  /home:
+    get:
+      tags:
+        - 首页与统计
+      summary: 获取当前账号首页卡片
+      operationId: getHome
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Home"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /statistics:
+    get:
+      tags:
+        - 首页与统计
+      summary: 按课程、试卷和时间统计有效练习
+      operationId: getStatistics
+      description: 满分题次除以已判题次，已判漏答计入分母，待自评不计入。最新原卷练习进度独立于时间筛选。
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/PaperId"
+        - name: from
+          in: query
+          description: 交卷时间下界，包含。
+          schema:
+            type: string
+            format: date-time
+            pattern: Z$
+        - name: to
+          in: query
+          description: 交卷时间上界，不包含。
+          schema:
+            type: string
+            format: date-time
+            pattern: Z$
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Statistics"
+              example:
+                hasData: true
+                submittedPractices: 1
+                answeredItems: 1
+                gradedItems: 1
+                fullScoreItems: 0
+                correctRate: 0
+                wrongItems: 1
+                pendingSelfItems: 0
+                latestPaperPractice:
+                  id: "601"
+                  courseId: "121"
+                  paperId: "421"
+                  paperVersionId: "431"
+                  paperTitle: 高等数学期末复习
+                  mode: ORDERED
+                  status: SUBMITTED
+                  currentPosition: 1
+                  itemCount: 1
+                  answeredCount: 1
+                  revision: 3
+                  updatedAt: 2027-03-04T12:30:00Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+components:
+  securitySchemes:
+    SessionToken:
+      type: http
+      scheme: bearer
+      description: 知序会话令牌。微信登录 code 仅提交到登录接口。
+    ReceiptToken:
+      type: apiKey
+      in: header
+      name: X-Deletion-Receipt
+      description: 客户端在请求清理前以安全随机源生成的 32 字节 base64url 凭证，仅用于对应回执。 形如 Exf1BH3Ai0Cg1bl7OrsVxDVLH5voatndSWV3uK2_fzo。
+  headers:
+    RequestId:
+      description: 服务端生成的请求追踪号。
+      schema:
+        type: string
+        format: uuid
+    ETag:
+      description: 当前 revision 的强 ETag。
+      schema:
+        type: string
+        pattern: ^"[1-9][0-9]*"$
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Id"
+    CourseId:
+      name: courseId
+      in: query
+      description: 仅查询该本人课程。
+      schema:
+        $ref: "#/components/schemas/Id"
+    PaperId:
+      name: paperId
+      in: query
+      description: 仅查询该本人试卷。
+      schema:
+        $ref: "#/components/schemas/Id"
+    SemesterId:
+      name: semesterId
+      in: query
+      description: 仅查询该本人学期。
+      schema:
+        $ref: "#/components/schemas/Id"
+    QuestionType:
+      name: type
+      in: query
+      description: 按题型筛选。
+      schema:
+        $ref: "#/components/schemas/QuestionType"
+    Cursor:
+      name: cursor
+      in: query
+      description: 上页返回的游标，首轮省略。
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 2048
+    Limit:
+      name: limit
+      in: query
+      description: 页大小。
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 最近读取的强 ETag。
+      schema:
+        type: string
+        pattern: ^"[1-9][0-9]*"$
+    RequestKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 一次用户操作的稳定随机键，重试复用。
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_-]{16,80}$
+    Confirmation:
+      name: X-Deletion-Confirmation
+      in: header
+      required: true
+      description: 来自当前试卷删除预览的短期确认凭证。
+      schema:
+        $ref: "#/components/schemas/ConfirmationToken"
+    ReceiptToken:
+      name: X-Deletion-Receipt
+      in: header
+      required: true
+      description: 调用方预先生成并保管的回执凭证。
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9_-]{43}$
+  responses:
+    BadRequest:
+      description: 参数或游标无效。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: VALIDATION_ERROR
+            message: 检查输入字段。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    Unauthorized:
+      description: 会话无效或已失效。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: UNAUTHENTICATED
+            message: 请重新登录。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    NotFound:
+      description: 资源不存在、不可见或父子关系不匹配。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: NOT_FOUND
+            message: 找不到该资源。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    Conflict:
+      description: 当前资源状态或幂等键与请求冲突。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: STATE_CONFLICT
+            message: 请刷新详情后重试。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    Gone:
+      description: 已知操作的目标已清理，或确认凭证已过期。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: RESOURCE_GONE
+            message: 该记录已清理。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    PreconditionFailed:
+      description: If-Match 与当前资源版本不一致。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: VERSION_CONFLICT
+            message: 已有较新修改，请刷新。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    PayloadTooLarge:
+      description: 文件或请求超过大小限制。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: PAYLOAD_TOO_LARGE
+            message: 文件过大，请更换文件。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    UnsupportedMedia:
+      description: 文件类型或格式不受支持。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: UNSUPPORTED_MEDIA
+            message: 请选择文字型 PDF 或 DOCX。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    Unprocessable:
+      description: 请求结构有效，业务内容需更正。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: INVALID_CONTENT
+            message: 请核对提交内容。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    PreconditionRequired:
+      description: 此端点需要 If-Match。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: VERSION_REQUIRED
+            message: 请先读取当前版本。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    TooManyRequests:
+      description: 超出速率或排队上限。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: RATE_LIMITED
+            message: 请稍后重试。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    Unexpected:
+      description: 服务暂时无法处理请求。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: INTERNAL_ERROR
+            message: 请稍后重试。
+            requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    NoContent:
+      description: 操作成功。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+  schemas:
+    Id:
+      type: string
+      pattern: ^[1-9][0-9]{0,18}$
+      description: 取值不超过 9223372036854775807。
+    Revision:
+      type: integer
+      minimum: 1
+      maximum: 4294967295
+    ConfirmationToken:
+      type: string
+      minLength: 1
+      maxLength: 4096
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - requestId
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 512
+        requestId:
+          type: string
+          format: uuid
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          maxItems: 100
+          description: 同一错误的字段、原因或相关本人资源。业务错误码见 model.md。
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - reason
+      properties:
+        field:
+          type: string
+          minLength: 1
+          maxLength: 120
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 240
+        resourceId:
+          $ref: "#/components/schemas/Id"
+    QuestionType:
+      type: string
+      enum:
+        - SINGLE
+        - MULTIPLE
+        - TRUE_FALSE
+        - FILL
+        - SHORT
+        - CALCULATION
+        - ESSAY
+    WechatLogin:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 256
+    Me:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - currentSemesterId
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        currentSemesterId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+    LoginResult:
+      type: object
+      additionalProperties: false
+      required:
+        - accessToken
+        - expiresAt
+        - user
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+          maxLength: 512
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        user:
+          $ref: "#/components/schemas/Me"
+    LessonSlot:
+      type: object
+      additionalProperties: false
+      required:
+        - slotNo
+        - startsAt
+        - endsAt
+      properties:
+        slotNo:
+          type: integer
+          minimum: 1
+          maximum: 30
+        startsAt:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        endsAt:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+    SemesterInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - firstMonday
+        - totalWeeks
+        - slots
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        firstMonday:
+          type: string
+          format: date
+        totalWeeks:
+          type: integer
+          minimum: 1
+          maximum: 30
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonSlot"
+          maxItems: 30
+          minItems: 1
+    CurrentSemesterInput:
+      type: object
+      additionalProperties: false
+      required:
+        - semesterId
+      properties:
+        semesterId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+    CourseInput:
+      type: object
+      additionalProperties: false
+      required:
+        - semesterId
+        - name
+      properties:
+        semesterId:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        teacher:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 100
+            - type: "null"
+        color:
+          anyOf:
+            - type: string
+              pattern: ^#[0-9A-Fa-f]{6}$
+            - type: "null"
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+    ScheduleInput:
+      type: object
+      additionalProperties: false
+      required:
+        - weekday
+        - startSlot
+        - endSlot
+        - startWeek
+        - endWeek
+        - weekPattern
+      properties:
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        startSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        startWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        weekPattern:
+          type: string
+          enum:
+            - ALL
+            - ODD
+            - EVEN
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+    LessonOccurrence:
+      type: object
+      additionalProperties: false
+      required:
+        - courseId
+        - scheduleId
+        - onDate
+        - startsAt
+        - endsAt
+        - courseName
+        - location
+        - conflictScheduleIds
+      properties:
+        courseId:
+          $ref: "#/components/schemas/Id"
+        scheduleId:
+          $ref: "#/components/schemas/Id"
+        onDate:
+          type: string
+          format: date
+        startsAt:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        endsAt:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        courseName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        conflictScheduleIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
+    Timetable:
+      type: object
+      additionalProperties: false
+      required:
+        - semesterId
+        - week
+        - firstDay
+        - lessons
+      properties:
+        semesterId:
+          $ref: "#/components/schemas/Id"
+        week:
+          type: integer
+          minimum: 1
+          maximum: 30
+        firstDay:
+          type: string
+          format: date
+        lessons:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonOccurrence"
+    TodoInput:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+        courseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        wrongItemId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        dueAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+    TodoSeriesInput:
+      type: object
+      additionalProperties: false
+      required:
+        - template
+        - firstDate
+        - localTime
+      properties:
+        template:
+          $ref: "#/components/schemas/TodoSeriesTemplate"
+        firstDate:
+          type: string
+          format: date
+        localTime:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        lastDate:
+          anyOf:
+            - type: string
+              format: date
+            - type: "null"
+    ExamInput:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - courseId
+        - startsAt
+        - endsAt
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        courseId:
+          $ref: "#/components/schemas/Id"
+        reviewPaperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        startsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        endsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        seat:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 60
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        acceptOverlap:
+          type: boolean
+    FileUpload:
+      type: object
+      additionalProperties: false
+      required:
+        - courseId
+        - file
+      properties:
+        courseId:
+          $ref: "#/components/schemas/Id"
+        file:
+          type: string
+          format: binary
+          description: PDF 或 DOCX。随上传校验类型、签名、格式和大小。
+    StoredFile:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - originalName
+        - mediaType
+        - sizeBytes
+        - status
+        - expiresAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        originalName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        mediaType:
+          type: string
+          enum:
+            - PDF
+            - DOCX
+        sizeBytes:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 9007199254740991
+            - type: "null"
+        status:
+          type: string
+          enum:
+            - UPLOADING
+            - READY
+            - PURGE_PENDING
+            - PURGED
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: Z$
+    ParseJob:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - fileId
+        - courseId
+        - status
+        - progressPercent
+        - attempt
+        - draftId
+        - failure
+        - updatedAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        fileId:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum:
+            - QUEUED
+            - RUNNING
+            - REVIEW
+            - CONFIRMED
+            - FAILED
+            - CANCELLED
+        progressPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        attempt:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        draftId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        failure:
+          anyOf:
+            - $ref: "#/components/schemas/ParseFailure"
+            - type: "null"
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: Z$
+    ParseFailure:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - retryable
+        - source
+      properties:
+        code:
+          type: string
+          enum:
+            - SCAN_UNSUPPORTED
+            - INVALID_FILE
+            - ENCRYPTED_FILE
+            - STRUCTURE_LIMIT
+            - TIMEOUT
+            - CANCELLED
+            - PARSER_ERROR
+        message:
+          type: string
+          minLength: 1
+          maxLength: 512
+        retryable:
+          type: boolean
+        source:
+          anyOf:
+            - $ref: "#/components/schemas/SourceLocation"
+            - type: "null"
+    FileAccepted:
+      type: object
+      additionalProperties: false
+      required:
+        - file
+        - job
+      properties:
+        file:
+          $ref: "#/components/schemas/StoredFile"
+        job:
+          $ref: "#/components/schemas/ParseJob"
+    SourceLocation:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - section
+        - originalNumber
+      properties:
+        kind:
+          type: string
+          enum:
+            - TEXT
+            - PDF
+            - DOCX
+        section:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 160
+            - type: "null"
+        originalNumber:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 60
+            - type: "null"
+        firstPage:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        lastPage:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        firstParagraph:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        lastParagraph:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        firstLine:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        lastLine:
+          anyOf:
+            - type: integer
+              minimum: 1
+              maximum: 2147483647
+            - type: "null"
+        excerpt:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+    Option:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - body
+      properties:
+        key:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,32}$
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    ChoiceValue:
+      type: object
+      additionalProperties: false
+      required:
+        - optionKeys
+      properties:
+        optionKeys:
+          type: array
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{1,32}$
+          maxItems: 30
+          minItems: 1
+          uniqueItems: true
+    BooleanValue:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+      properties:
+        value:
+          type: boolean
+    FillValue:
+      type: object
+      additionalProperties: false
+      required:
+        - blanks
+      properties:
+        blanks:
+          type: array
+          items:
+            type: string
+            minLength: 0
+            maxLength: 4000
+          maxItems: 30
+          minItems: 1
+    FreeTextValue:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    AnswerValue:
+      oneOf:
+        - $ref: "#/components/schemas/ChoiceValue"
+        - $ref: "#/components/schemas/BooleanValue"
+        - $ref: "#/components/schemas/FillValue"
+        - $ref: "#/components/schemas/FreeTextValue"
+    QuestionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - stem
+        - maxScore
+        - options
+      properties:
+        type:
+          $ref: "#/components/schemas/QuestionType"
+        stem:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        maxScore:
+          type: number
+          minimum: 0.01
+          maximum: 99999.99
+          multipleOf: 0.01
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+          maxItems: 30
+        referenceAnswer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        autoRule:
+          anyOf:
+            - type: string
+              enum:
+                - EXACT
+                - SET_EQUAL
+            - type: "null"
+        explanation:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        source:
+          anyOf:
+            - $ref: "#/components/schemas/SourceLocation"
+            - type: "null"
+    ImportCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - question
+        - source
+        - answerSource
+        - status
+        - issues
+      properties:
+        key:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,32}$
+        question:
+          anyOf:
+            - $ref: "#/components/schemas/QuestionInput"
+            - type: "null"
+        source:
+          $ref: "#/components/schemas/SourceLocation"
+        answerSource:
+          anyOf:
+            - $ref: "#/components/schemas/SourceLocation"
+            - type: "null"
+        status:
+          type: string
+          enum:
+            - REVIEW
+            - READY
+            - EXCLUDED
+        issues:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          maxItems: 50
+    DraftTextInput:
+      type: object
+      additionalProperties: false
+      required:
+        - courseId
+        - title
+        - text
+      properties:
+        courseId:
+          $ref: "#/components/schemas/Id"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        text:
+          type: string
+          minLength: 1
+          maxLength: 200000
+    ImportDraft:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - courseId
+        - parseJobId
+        - sourceType
+        - title
+        - status
+        - revision
+        - sourceExcerpt
+        - candidates
+        - paperId
+        - expiresAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        parseJobId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        sourceType:
+          type: string
+          enum:
+            - TEXT
+            - FILE
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        status:
+          type: string
+          enum:
+            - REVIEW
+            - CONFIRMED
+        revision:
+          $ref: "#/components/schemas/Revision"
+        sourceExcerpt:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200000
+            - type: "null"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportCandidate"
+          maxItems: 500
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        expiresAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+    DraftConfirmation:
+      type: object
+      additionalProperties: false
+      required:
+        - draftId
+        - paperId
+        - paperVersionId
+      properties:
+        draftId:
+          $ref: "#/components/schemas/Id"
+        paperId:
+          $ref: "#/components/schemas/Id"
+        paperVersionId:
+          $ref: "#/components/schemas/Id"
+    PaperInput:
+      type: object
+      additionalProperties: false
+      required:
+        - courseId
+        - title
+      properties:
+        courseId:
+          $ref: "#/components/schemas/Id"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+    Paper:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - courseId
+        - title
+        - status
+        - currentVersionId
+        - draftVersionId
+        - archivedAt
+        - updatedAt
+        - revision
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        status:
+          type: string
+          enum:
+            - DRAFT
+            - ACTIVE
+            - ARCHIVED
+        currentVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        draftVersionId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        archivedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        revision:
+          $ref: "#/components/schemas/Revision"
+    PaperDraftInput:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - questions
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        instructions:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionInput"
+          maxItems: 500
+    PaperVersion:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - paperId
+        - versionNo
+        - title
+        - publishedAt
+        - questionCount
+        - revision
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        paperId:
+          $ref: "#/components/schemas/Id"
+        versionNo:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        publishedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        questionCount:
+          type: integer
+          minimum: 0
+          maximum: 500
+        revision:
+          $ref: "#/components/schemas/Revision"
+    PaperVersionDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+        - instructions
+        - questions
+      properties:
+        version:
+          $ref: "#/components/schemas/PaperVersion"
+        instructions:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionDetail"
+          maxItems: 500
+    PaperCopyInput:
+      type: object
+      additionalProperties: false
+      required:
+        - versionId
+        - title
+      properties:
+        versionId:
+          $ref: "#/components/schemas/Id"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        courseId:
+          $ref: "#/components/schemas/Id"
+    PaperDeletionPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - paperId
+        - confirmationToken
+        - expiresAt
+        - versionCount
+        - questionCount
+        - practiceCount
+        - wrongItemCount
+        - examLinkCount
+        - todoLinkCount
+      properties:
+        paperId:
+          $ref: "#/components/schemas/Id"
+        confirmationToken:
+          $ref: "#/components/schemas/ConfirmationToken"
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        versionCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        questionCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        practiceCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        wrongItemCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        examLinkCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        todoLinkCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    PracticeCreate:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - paperId
+            - mode
+          properties:
+            paperId:
+              $ref: "#/components/schemas/Id"
+            mode:
+              type: string
+              enum:
+                - ORDERED
+                - RANDOM
+        - type: object
+          additionalProperties: false
+          required:
+            - paperId
+            - mode
+            - type
+          properties:
+            paperId:
+              $ref: "#/components/schemas/Id"
+            mode:
+              const: BY_TYPE
+            type:
+              $ref: "#/components/schemas/QuestionType"
+        - type: object
+          additionalProperties: false
+          required:
+            - wrongItemId
+            - mode
+          properties:
+            wrongItemId:
+              $ref: "#/components/schemas/Id"
+            mode:
+              const: WRONG_RETRY
+    Practice:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - courseId
+        - paperId
+        - paperVersionId
+        - paperTitle
+        - mode
+        - status
+        - currentPosition
+        - itemCount
+        - answeredCount
+        - revision
+        - updatedAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        paperId:
+          $ref: "#/components/schemas/Id"
+        paperVersionId:
+          $ref: "#/components/schemas/Id"
+        paperTitle:
+          type: string
+          minLength: 1
+          maxLength: 160
+        mode:
+          type: string
+          enum:
+            - ORDERED
+            - RANDOM
+            - BY_TYPE
+            - WRONG_RETRY
+        status:
+          type: string
+          enum:
+            - IN_PROGRESS
+            - SUBMITTED
+        currentPosition:
+          type: integer
+          minimum: 1
+          maximum: 500
+        itemCount:
+          type: integer
+          minimum: 1
+          maximum: 500
+        answeredCount:
+          type: integer
+          minimum: 0
+          maximum: 500
+        revision:
+          $ref: "#/components/schemas/Revision"
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: Z$
+    PracticeItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - position
+        - type
+        - stem
+        - maxScore
+        - options
+        - answer
+        - answerRevision
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        position:
+          type: integer
+          minimum: 1
+          maximum: 500
+        type:
+          $ref: "#/components/schemas/QuestionType"
+        stem:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        maxScore:
+          type: number
+          minimum: 0.01
+          maximum: 99999.99
+          multipleOf: 0.01
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+          maxItems: 30
+        answer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        answerRevision:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+    PracticeDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - practice
+        - items
+      properties:
+        practice:
+          $ref: "#/components/schemas/Practice"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PracticeItem"
+          maxItems: 500
+    AnswerInput:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - answer
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        answer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+    AnswerSaved:
+      type: object
+      additionalProperties: false
+      required:
+        - itemId
+        - answer
+        - answerRevision
+        - practiceRevision
+      properties:
+        itemId:
+          $ref: "#/components/schemas/Id"
+        answer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        answerRevision:
+          $ref: "#/components/schemas/Revision"
+        practiceRevision:
+          $ref: "#/components/schemas/Revision"
+    PositionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - position
+      properties:
+        position:
+          type: integer
+          minimum: 1
+          maximum: 500
+    SubmitInput:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - acceptUnanswered
+      properties:
+        expectedRevision:
+          $ref: "#/components/schemas/Revision"
+        acceptUnanswered:
+          type: boolean
+    Submission:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - practiceId
+        - submittedAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        practiceId:
+          $ref: "#/components/schemas/Id"
+        submittedAt:
+          type: string
+          format: date-time
+          pattern: Z$
+    GradeInput:
+      type: object
+      additionalProperties: false
+      required:
+        - score
+      properties:
+        score:
+          type: number
+          minimum: 0
+          maximum: 99999.99
+          multipleOf: 0.01
+    Grade:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - practiceItemId
+        - status
+        - score
+        - revision
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        practiceItemId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum:
+            - PENDING_SELF
+            - AUTO
+            - SELF
+            - UNANSWERED
+        score:
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 99999.99
+              multipleOf: 0.01
+            - type: "null"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    ResultItem:
+      type: object
+      additionalProperties: false
+      required:
+        - item
+        - grade
+        - referenceAnswer
+        - explanation
+      properties:
+        item:
+          $ref: "#/components/schemas/PracticeItem"
+        grade:
+          $ref: "#/components/schemas/Grade"
+        referenceAnswer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        explanation:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+    PracticeResult:
+      type: object
+      additionalProperties: false
+      required:
+        - submission
+        - practice
+        - gradedScore
+        - gradedMaxScore
+        - pendingSelfCount
+        - unansweredCount
+        - items
+        - matchingTodoIds
+      properties:
+        submission:
+          $ref: "#/components/schemas/Submission"
+        practice:
+          $ref: "#/components/schemas/Practice"
+        gradedScore:
+          type: number
+          minimum: 0
+          maximum: 49999995
+          multipleOf: 0.01
+        gradedMaxScore:
+          type: number
+          minimum: 0
+          maximum: 49999995
+          multipleOf: 0.01
+        pendingSelfCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        unansweredCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResultItem"
+          maxItems: 500
+        matchingTodoIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
+    WrongItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - courseId
+        - paperId
+        - paperVersionId
+        - questionVersionId
+        - type
+        - stem
+        - count
+        - lastWrongAt
+        - status
+        - note
+        - revision
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        paperId:
+          $ref: "#/components/schemas/Id"
+        paperVersionId:
+          $ref: "#/components/schemas/Id"
+        questionVersionId:
+          $ref: "#/components/schemas/Id"
+        type:
+          $ref: "#/components/schemas/QuestionType"
+        stem:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        count:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        lastWrongAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        status:
+          type: string
+          enum:
+            - LEARNING
+            - MASTERED
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    WrongAttempt:
+      type: object
+      additionalProperties: false
+      required:
+        - practiceId
+        - practiceItemId
+        - submittedAt
+        - answer
+        - grade
+      properties:
+        practiceId:
+          $ref: "#/components/schemas/Id"
+        practiceItemId:
+          $ref: "#/components/schemas/Id"
+        submittedAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        answer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        grade:
+          $ref: "#/components/schemas/Grade"
+    WrongDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - wrongItem
+        - question
+      properties:
+        wrongItem:
+          $ref: "#/components/schemas/WrongItem"
+        question:
+          $ref: "#/components/schemas/QuestionDetail"
+    WrongSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - learning
+        - mastered
+      properties:
+        learning:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        mastered:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    Home:
+      type: object
+      additionalProperties: false
+      required:
+        - today
+        - semesterId
+        - lessons
+        - todos
+        - upcomingExam
+        - ongoingExams
+        - resumePractice
+      properties:
+        today:
+          type: string
+          format: date
+        semesterId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        lessons:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonOccurrence"
+        todos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Todo"
+          maxItems: 10
+        upcomingExam:
+          anyOf:
+            - $ref: "#/components/schemas/Exam"
+            - type: "null"
+        ongoingExams:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exam"
+          maxItems: 10
+        resumePractice:
+          anyOf:
+            - $ref: "#/components/schemas/Practice"
+            - type: "null"
+    CourseSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - course
+        - schedules
+        - papers
+        - wrongItems
+        - todos
+        - exams
+        - focusExam
+        - reviewPaper
+      properties:
+        course:
+          $ref: "#/components/schemas/Course"
+        schedules:
+          type: array
+          items:
+            $ref: "#/components/schemas/Schedule"
+        papers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Paper"
+          maxItems: 10
+        wrongItems:
+          $ref: "#/components/schemas/WrongSummary"
+        todos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Todo"
+          maxItems: 10
+        exams:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exam"
+          maxItems: 10
+        focusExam:
+          anyOf:
+            - $ref: "#/components/schemas/Exam"
+            - type: "null"
+        reviewPaper:
+          anyOf:
+            - $ref: "#/components/schemas/Paper"
+            - type: "null"
+    Statistics:
+      type: object
+      additionalProperties: false
+      required:
+        - hasData
+        - submittedPractices
+        - answeredItems
+        - gradedItems
+        - fullScoreItems
+        - correctRate
+        - wrongItems
+        - pendingSelfItems
+        - latestPaperPractice
+      properties:
+        hasData:
+          type: boolean
+        submittedPractices:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        answeredItems:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        gradedItems:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        fullScoreItems:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        correctRate:
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: "null"
+        wrongItems:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        pendingSelfItems:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        latestPaperPractice:
+          anyOf:
+            - $ref: "#/components/schemas/Practice"
+            - type: "null"
+    DataSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - semesterCount
+        - courseCount
+        - scheduleCount
+        - todoCount
+        - examCount
+        - paperCount
+        - practiceCount
+        - wrongItemCount
+        - fileCount
+        - draftCount
+      properties:
+        semesterCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        courseCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        scheduleCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        todoCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        examCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        paperCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        practiceCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        wrongItemCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        fileCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        draftCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    DeletionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - scope
+        - receiptId
+        - confirm
+      properties:
+        scope:
+          type: string
+          enum:
+            - LEARNING
+            - ALL_DATA
+            - ACCOUNT
+        receiptId:
+          type: string
+          format: uuid
+        confirm:
+          const: true
+    DeletionReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - status
+        - createdAt
+        - expiresAt
+        - finishedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - LEARNING
+            - ALL_DATA
+            - ACCOUNT
+        status:
+          type: string
+          enum:
+            - PENDING
+            - RUNNING
+            - DONE
+            - FAILED
+        createdAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        finishedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+    LegacyKey:
+      type: string
+      minLength: 1
+      maxLength: 100
+    LocalImportInput:
+      type: object
+      additionalProperties: false
+      required:
+        - datasetKey
+        - semesters
+        - courses
+        - schedules
+        - todos
+        - exams
+      properties:
+        datasetKey:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,80}$
+        semesters:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacySemester"
+          maxItems: 200
+        courses:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacyCourse"
+          maxItems: 1000
+        schedules:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacySchedule"
+          maxItems: 2000
+        todos:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacyTodo"
+          maxItems: 2000
+        exams:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacyExam"
+          maxItems: 1000
+    LocalConflict:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - legacyId
+        - reason
+        - candidateIds
+      properties:
+        type:
+          type: string
+          enum:
+            - SEMESTER
+            - COURSE
+            - SCHEDULE
+            - TODO
+            - EXAM
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        reason:
+          type: string
+          enum:
+            - EXISTS
+            - AMBIGUOUS_COURSE
+            - MISSING_PARENT
+            - MAPPING_REMOVED
+        candidateIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Id"
+    ImportResolution:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - legacyId
+        - action
+      properties:
+        type:
+          type: string
+          enum:
+            - SEMESTER
+            - COURSE
+            - SCHEDULE
+            - TODO
+            - EXAM
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        action:
+          type: string
+          enum:
+            - CREATE
+            - REUSE
+            - SKIP
+        targetId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+    LocalImportConfirm:
+      type: object
+      additionalProperties: false
+      required:
+        - resolutions
+      properties:
+        resolutions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportResolution"
+          maxItems: 6200
+    LocalMapping:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - legacyId
+        - targetId
+      properties:
+        type:
+          type: string
+          enum:
+            - SEMESTER
+            - COURSE
+            - SCHEDULE
+            - TODO
+            - EXAM
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        targetId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+    LocalImportBatch:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - revision
+        - status
+        - expiresAt
+        - conflicts
+        - mappings
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        revision:
+          $ref: "#/components/schemas/Revision"
+        status:
+          type: string
+          enum:
+            - PREVIEW
+            - CONFIRMED
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/LocalConflict"
+          maxItems: 6200
+        mappings:
+          type: array
+          items:
+            $ref: "#/components/schemas/LocalMapping"
+          maxItems: 6200
+    Semester:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - firstMonday
+        - totalWeeks
+        - slots
+        - id
+        - isCurrent
+        - revision
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        firstMonday:
+          type: string
+          format: date
+        totalWeeks:
+          type: integer
+          minimum: 1
+          maximum: 30
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonSlot"
+          maxItems: 30
+          minItems: 1
+        id:
+          $ref: "#/components/schemas/Id"
+        isCurrent:
+          type: boolean
+        revision:
+          $ref: "#/components/schemas/Revision"
+    Course:
+      type: object
+      additionalProperties: false
+      required:
+        - semesterId
+        - name
+        - id
+        - teacher
+        - color
+        - location
+        - archivedAt
+        - revision
+      properties:
+        semesterId:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        teacher:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 100
+            - type: "null"
+        color:
+          anyOf:
+            - type: string
+              pattern: ^#[0-9A-Fa-f]{6}$
+            - type: "null"
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        archivedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    Schedule:
+      type: object
+      additionalProperties: false
+      required:
+        - weekday
+        - startSlot
+        - endSlot
+        - startWeek
+        - endWeek
+        - weekPattern
+        - id
+        - courseId
+        - semesterId
+        - location
+        - revision
+      properties:
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        startSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        startWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        weekPattern:
+          type: string
+          enum:
+            - ALL
+            - ODD
+            - EVEN
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        semesterId:
+          $ref: "#/components/schemas/Id"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    TodoSeriesTemplate:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+        courseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        wrongItemId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+    Todo:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - note
+        - priority
+        - courseId
+        - paperId
+        - wrongItemId
+        - dueAt
+        - id
+        - seriesId
+        - occurrenceAt
+        - completedAt
+        - overdue
+        - revision
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+        courseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        wrongItemId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        dueAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        seriesId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        occurrenceAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        completedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        overdue:
+          type: boolean
+        revision:
+          $ref: "#/components/schemas/Revision"
+    TodoSeries:
+      type: object
+      additionalProperties: false
+      required:
+        - template
+        - firstDate
+        - localTime
+        - id
+        - lastDate
+        - disabledAt
+        - revision
+      properties:
+        template:
+          $ref: "#/components/schemas/TodoSeriesTemplate"
+        firstDate:
+          type: string
+          format: date
+        localTime:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        lastDate:
+          anyOf:
+            - type: string
+              format: date
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        disabledAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    Exam:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - courseId
+        - startsAt
+        - endsAt
+        - id
+        - reviewPaperId
+        - location
+        - seat
+        - note
+        - status
+        - cancelledAt
+        - remainingDays
+        - revision
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        courseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        reviewPaperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        startsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        endsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        seat:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 60
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum:
+            - UPCOMING
+            - IN_PROGRESS
+            - ENDED
+            - CANCELLED
+        cancelledAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        remainingDays:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        revision:
+          $ref: "#/components/schemas/Revision"
+    QuestionDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - stem
+        - maxScore
+        - options
+        - id
+        - position
+        - referenceAnswer
+        - autoRule
+        - explanation
+        - source
+      properties:
+        type:
+          $ref: "#/components/schemas/QuestionType"
+        stem:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        maxScore:
+          type: number
+          minimum: 0.01
+          maximum: 99999.99
+          multipleOf: 0.01
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+          maxItems: 30
+        referenceAnswer:
+          anyOf:
+            - $ref: "#/components/schemas/AnswerValue"
+            - type: "null"
+        autoRule:
+          anyOf:
+            - type: string
+              enum:
+                - EXACT
+                - SET_EQUAL
+            - type: "null"
+        explanation:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        source:
+          anyOf:
+            - $ref: "#/components/schemas/SourceLocation"
+            - type: "null"
+        id:
+          $ref: "#/components/schemas/Id"
+        position:
+          type: integer
+          minimum: 1
+          maximum: 500
+    LegacySemester:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - firstMonday
+        - totalWeeks
+        - slots
+        - legacyId
+        - isCurrent
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        firstMonday:
+          type: string
+          format: date
+        totalWeeks:
+          type: integer
+          minimum: 1
+          maximum: 30
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonSlot"
+          maxItems: 30
+          minItems: 1
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        isCurrent:
+          type: boolean
+    LegacyCourse:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - legacyId
+        - semesterLegacyId
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        teacher:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 100
+            - type: "null"
+        color:
+          anyOf:
+            - type: string
+              pattern: ^#[0-9A-Fa-f]{6}$
+            - type: "null"
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        semesterLegacyId:
+          $ref: "#/components/schemas/LegacyKey"
+    LegacySchedule:
+      type: object
+      additionalProperties: false
+      required:
+        - weekday
+        - startSlot
+        - endSlot
+        - startWeek
+        - endWeek
+        - weekPattern
+        - legacyId
+        - courseLegacyId
+      properties:
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        startSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        startWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        weekPattern:
+          type: string
+          enum:
+            - ALL
+            - ODD
+            - EVEN
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        courseLegacyId:
+          $ref: "#/components/schemas/LegacyKey"
+    LegacyTodo:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - legacyId
+        - courseLegacyId
+        - completedAt
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+        dueAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        courseLegacyId:
+          anyOf:
+            - $ref: "#/components/schemas/LegacyKey"
+            - type: "null"
+        completedAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+    LegacyExam:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - startsAt
+        - endsAt
+        - legacyId
+        - courseLegacyId
+        - cancelledAt
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        startsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        endsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        seat:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 60
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        legacyId:
+          $ref: "#/components/schemas/LegacyKey"
+        courseLegacyId:
+          anyOf:
+            - $ref: "#/components/schemas/LegacyKey"
+            - type: "null"
+        cancelledAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+    SemesterPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        firstMonday:
+          type: string
+          format: date
+        totalWeeks:
+          type: integer
+          minimum: 1
+          maximum: 30
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/LessonSlot"
+          maxItems: 30
+          minItems: 1
+      minProperties: 1
+    CoursePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        teacher:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 100
+            - type: "null"
+        color:
+          anyOf:
+            - type: string
+              pattern: ^#[0-9A-Fa-f]{6}$
+            - type: "null"
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        archived:
+          type: boolean
+      minProperties: 1
+    SchedulePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        startSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endSlot:
+          type: integer
+          minimum: 1
+          maximum: 30
+        startWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        endWeek:
+          type: integer
+          minimum: 1
+          maximum: 30
+        weekPattern:
+          type: string
+          enum:
+            - ALL
+            - ODD
+            - EVEN
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+      minProperties: 1
+    TodoPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+        courseId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        wrongItemId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        dueAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
+        completed:
+          type: boolean
+      minProperties: 1
+    TodoSeriesPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        template:
+          $ref: "#/components/schemas/TodoSeriesTemplate"
+        firstDate:
+          type: string
+          format: date
+        localTime:
+          type: string
+          pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+        lastDate:
+          anyOf:
+            - type: string
+              format: date
+            - type: "null"
+      minProperties: 1
+    ExamPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        courseId:
+          $ref: "#/components/schemas/Id"
+        reviewPaperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        startsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        endsAt:
+          type: string
+          format: date-time
+          pattern: Z$
+        location:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+        seat:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 60
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+        acceptOverlap:
+          type: boolean
+        cancelled:
+          type: boolean
+      minProperties: 1
+    DraftPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportCandidate"
+          maxItems: 500
+      minProperties: 1
+    PaperPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        archived:
+          type: boolean
+      minProperties: 1
+    WrongPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - LEARNING
+            - MASTERED
+        note:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 10000
+            - type: "null"
+      minProperties: 1
+    SemesterPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Semester"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    CoursePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Course"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    TodoPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Todo"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    ExamPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exam"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    ParseJobPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ParseJob"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    ImportDraftPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportDraftSummary"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    PaperPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Paper"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    PaperVersionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaperVersion"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    PracticePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Practice"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    WrongItemPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WrongItem"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    WrongAttemptPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WrongAttempt"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 2048
+            - type: "null"
+    ImportDraftSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - courseId
+        - parseJobId
+        - sourceType
+        - title
+        - status
+        - revision
+        - paperId
+        - expiresAt
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        courseId:
+          $ref: "#/components/schemas/Id"
+        parseJobId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        sourceType:
+          type: string
+          enum:
+            - TEXT
+            - FILE
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        status:
+          type: string
+          enum:
+            - REVIEW
+            - CONFIRMED
+        revision:
+          $ref: "#/components/schemas/Revision"
+        paperId:
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        expiresAt:
+          anyOf:
+            - type: string
+              format: date-time
+              pattern: Z$
+            - type: "null"
