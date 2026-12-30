@@ -1,19 +1,51 @@
 import { session } from '../../api/session'
 import { daily, feedback, today } from '../../api/academic'
-import { Lesson } from '../../api/contracts'
+import { Card, card } from '../../api/exam'
+import { Lesson, NextExams } from '../../api/contracts'
 
 Page({
-  data: { signed: false, date: '', week: 0, lessons: [] as Lesson[], message: '', loading: false },
+  data: { signed: false, date: '', week: 0, lessons: [] as Lesson[], message: '', loading: false,
+    exams: [] as Card[], examError: '', examLoading: false, upcoming: false },
   off() {},
   request: 0,
+  examRequest: 0,
+  timer: 0,
   onShow() {
     this.off = session.subscribe(({ user }) => {
       this.request++
       this.setData({ signed: !!user, lessons: [], message: '', week: 0 })
-      if (user) void this.refresh()
+      this.examRequest++
+      clearTimeout(this.timer)
+      this.setData({ exams: [], upcoming: false, examError: '' })
+      if (user) {
+        void this.refresh()
+        void this.refreshExams()
+      }
     })
   },
-  onHide() { this.off(); this.request++ },
+  onHide() { this.off(); this.request++; this.examRequest++; clearTimeout(this.timer) },
+  async refreshExams() {
+    const request = ++this.examRequest
+    clearTimeout(this.timer)
+    this.setData({ examLoading: true, examError: '' })
+    try {
+      const { ongoingExams, upcomingExam } = await session.request<NextExams>('/exams/next')
+      if (request !== this.examRequest) return
+      const exams = ongoingExams.map(card)
+      if (upcomingExam) exams.push(card(upcomingExam))
+      this.setData({ exams, upcoming: !!upcomingExam })
+      if (exams.length) {
+        const now = Date.now()
+        const midnight = Date.parse(today(now) + 'T16:00:00Z')
+        const next = Math.min(midnight, ...exams.map(e => Date.parse(e.status === 'UPCOMING' ? e.startsAt : e.endsAt)))
+        this.timer = setTimeout(() => void this.refreshExams(), Math.max(1000, next - now + 200))
+      }
+    } catch (error) {
+      if (request === this.examRequest) this.setData({ examError: feedback(error), exams: [], upcoming: false })
+    } finally {
+      if (request === this.examRequest) this.setData({ examLoading: false })
+    }
+  },
   onUnload() { this.onHide() },
   async refresh() {
     const request = ++this.request

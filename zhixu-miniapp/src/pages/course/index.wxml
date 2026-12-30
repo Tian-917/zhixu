@@ -20,6 +20,10 @@
       <text class="link danger" wx:if="{{!course.archivedAt}}" bindtap="remove">删除</text>
     </view>
   </view>
+  <view class="panel bar">
+    <navigator class="link" url="/pages/exams/index?courseId={{course.id}}">查看本课考试 ›</navigator>
+    <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/exam/index?courseId={{course.id}}">＋ 添加考试</navigator>
+  </view>
   <view class="section bar">上课时段<text wx:if="{{!course.archivedAt && !term.archived && !opened && !busy}}" class="link" bindtap="open">＋ 添加时段</text></view>
   <view class="panel" wx:if="{{opened}}">
     <view class="bar">{{selected ? '编辑时段' : '新增时段'}}<text class="link" bindtap="refresh">取消</text></view>

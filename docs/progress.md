@@ -224,3 +224,24 @@
 
 - 正常用例为每周任务仅改本次、完成、撤销、再次完成和停止后续。异常用例为两端同时编辑，旧版得到 412 且保留输入。详见上述复现步骤。微信开发者工具模拟器、真实换码与真机交互尚待验证，依赖知序 AppID、服务端私有配置和 HTTPS 域名。重点复验日期控件、窄屏、跨午夜刷新和多端弱网。
 - 历史重复任务在首屏查询补齐，超长历史的写入量和耗时待容量测试。旧匿名数据迁移、真实试卷与错题选择、交卷提示均未在本步接入。下一步第 13 步实现期末考试、月历、倒计时与冲突检测。第 21 步完成复习目标、课程与首页联动。
+
+## 第 13 步 · 期末考试与倒计时 · 2026-12-30
+
+### 已完成与修改文件
+
+- 继续使用知序独立检出 `D:/ZhiXu/.local/知序`。第 12 步基线 `502a3b2` 与 GitHub `Tian-917/zhixu` 的 main 一致，开发前工作树干净。指定的 `zhixu-docs/` 缺失，按此前记录读取桌面两份同名指南及本仓库进度。保留上层校园一站及其已有改动。
+- [后端考试包](../zhixu-server/src/main/java/com/zhixu/exam/) 新增 ExamController、ExamService。实现增删改查、取消恢复、冲突提示与确认、按课程/月份/状态分页及下一场查询。复用 V2 考试表、外键和索引，未改动迁移。提取 common/UtcTime 和 course/AcademicSupport 中的时间处理与归属检查，待办的 TodoValues、TodoService、WeeklySeries 共用。common/web 下的 ApiError、ApiExceptionHandler 支持可选冲突明细。
+- [小程序源码](../zhixu-miniapp/src/) 更新 app.json、api/contracts.ts、api/http.ts，新增 api/exam.ts、pages/exams 和 pages/exam。更新 home、schedule、course 页面，提供首页倒计时、进行中卡片、列表、月历、考试录入和课程双向入口。保存前核对时间与科目，编辑和删除校验修订号。
+- 修改 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)、[前端测试](../zhixu-miniapp/tests/)中的 http.cjs、package.test.cjs，新增 exam-http.cjs、exam.test.cjs。同步 [OpenAPI](openapi.yaml)、[模型规则](model.md#第-13-步--考试时间与倒计时)、[页面](pages.md)、[正常与异常复现步骤](miniapp.md#第-13-步--期末考试与倒计时复验) 及本进度。
+
+### 测试与回归证据
+
+- 在知序根目录运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13413 -HttpPort 18413`。旧离线缓存缺 TDesign，切回 npm 默认缓存后两轮全量检查通过。最终客户端 24、Java 单元和 MVC 20、集成 21、解析样卷 15，共 80 项通过，零跳过。两套空库 V1–V3 迁移成功，回滚探针 0 行，单 JAR 健康 UP。依赖锁、生产配置拒绝、严格 TypeScript 和 OpenAPI 校验通过，57 条路径、90 个操作、74 个原型操作、54 个不同示例。
+- `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 通过，编译 16 份 WXML/WXS、7 份 WXSS。小程序编译后代码通过微信 API 适配器和换码替身访问真实回环 HTTP 及 MySQL。证据位于本机 `.local/step13-final.log`、`.local/mini-compiler/`、`zhixu-server/target/{surefire-reports,failsafe-reports}/`，未提交生成物。
+- 正常用例验证 09:00–11:00 与 11:00–12:00 相邻，编辑座位排除自身。异常用例将第二场提前至 10:59，返回 409 和第一场科目及时间，保留输入且库内不变。改回 11:00 可直接保存，确认交叠后保留两场，取消解除冲突，恢复重检。
+- 覆盖跨月跨年、闰日、上海零时及一微秒差异、无考试、开始和结束边界、历史不占下一场、归档、删除确认、幂等重放、过期版本和双用户隔离。同账号并发新增相同时段得到一个 201 和一个 409，另一账号同时间可保存。既有登录续期、上传、课程与单双周课表、首页缓存、待办系列与撤销、异常反馈及解析样卷回归通过。
+
+### 待实测、遗留与下一步
+
+- 尚待知序 AppID、微信私有配置、合法 HTTPS 域名及体验成员权限下的真实换码与真机交互。复查窄屏、跨日日期选择、后台返回刷新、弱网确认保存与多端修改。超大月历数据量待容量测试，单次冲突明细最多 100 条。
+- 旧匿名数据导入、真实复习卷选择及错题联动待后续步骤。当前保留来源考试 ID 和课程详情入口。下一步第 14 步「个人题库与手工录入」，实现手录、校验、预览和不可变版本。

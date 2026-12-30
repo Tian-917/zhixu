@@ -147,3 +147,26 @@ export interface PaperOption {
   currentVersionId: string | null
   archivedAt: string | null
 }
+
+export type ExamStatus = 'UPCOMING' | 'IN_PROGRESS' | 'ENDED' | 'CANCELLED'
+export interface ExamInput {
+  title: string
+  courseId: string
+  reviewPaperId: string | null
+  startsAt: string
+  endsAt: string
+  location: string | null
+  seat: string | null
+  note: string | null
+}
+export interface Exam extends Omit<ExamInput, 'courseId'> {
+  id: string
+  courseId: string | null
+  courseName: string | null
+  cancelledAt: string | null
+  status: ExamStatus
+  remainingDays: number
+  overlaps: boolean
+  revision: number
+}
+export interface NextExams { upcomingExam: Exam | null, ongoingExams: Exam[] }

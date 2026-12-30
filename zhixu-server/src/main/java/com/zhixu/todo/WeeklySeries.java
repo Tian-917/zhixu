@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
+import static com.zhixu.common.UtcTime.*;
 import static com.zhixu.common.web.ApiError.*;
 import static com.zhixu.config.TimeConfiguration.CAMPUS_ZONE;
 import static com.zhixu.course.AcademicSupport.*;

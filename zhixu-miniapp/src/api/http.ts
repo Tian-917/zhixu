@@ -12,7 +12,8 @@ const messages = {
 }
 
 export class ApiError extends Error {
-  constructor(readonly kind: keyof typeof messages, readonly status = 0, readonly requestId = '', readonly code = '') {
+  constructor(readonly kind: keyof typeof messages, readonly status = 0, readonly requestId = '', readonly code = '',
+              readonly details: string[] = []) {
     super(messages[kind])
   }
 }
@@ -51,8 +52,10 @@ function decode<T>({ statusCode: status, data }: Response): T {
   const kind = status === 401 ? 'login' : status === 429 ? 'limit'
     : status >= 400 && status < 500 ? 'invalid' : 'service'
   const code = (data as { code?: string } | null)?.code
+  const details = (data as { details?: { reason: string }[] } | null)?.details
   throw new ApiError(kind, status, typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id) ? id : '',
-    typeof code === 'string' ? code : '')
+    typeof code === 'string' ? code : '',
+    Array.isArray(details) ? details.map(d => d?.reason).filter(v => typeof v === 'string') : [])
 }
 
 export interface Upload {

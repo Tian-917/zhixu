@@ -1819,7 +1819,7 @@ paths:
         - 考试
       summary: 新建考试及首选复习卷
       operationId: createExam
-      description: 半开区间与本账号未取消考试重叠时返回 409 EXAM_OVERLAP，details 给 conflictId 对应的 resourceId。用户确认后用 acceptOverlap=true 创建。
+      description: 半开区间与本账号未取消考试重叠时返回 409 EXAM_OVERLAP，details 给出 conflictId、对应的 resourceId 和含课程、考试名、上海时间的 reason。用户确认后用 acceptOverlap=true 创建。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -1861,6 +1861,8 @@ paths:
                 status: UPCOMING
                 cancelledAt: null
                 remainingDays: 113
+                courseName: 高等数学
+                overlaps: false
                 revision: 1
         "201":
           description: 资源已创建。
@@ -1886,6 +1888,8 @@ paths:
                 status: UPCOMING
                 cancelledAt: null
                 remainingDays: 113
+                courseName: 高等数学
+                overlaps: false
                 revision: 1
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1912,6 +1916,39 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /exams/next:
+    get:
+      tags:
+        - 考试
+      summary: 查询当前用户下一场待考及全部进行中的考试
+      operationId: nextExams
+      description: 按开始时间、ID 升序。排除取消、结束、归档课程及归档学期。没有待考时 upcomingExam 为 null。
+      responses:
+        "200":
+          description: 按同一上海时间点计算状态。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [upcomingExam, ongoingExams]
+                properties:
+                  upcomingExam:
+                    anyOf:
+                      - $ref: "#/components/schemas/Exam"
+                      - type: "null"
+                  ongoingExams:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Exam"
+              example: { upcomingExam: null, ongoingExams: [] }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/Unexpected"
   /exams/{id}:
@@ -1947,6 +1984,8 @@ paths:
                 status: UPCOMING
                 cancelledAt: null
                 remainingDays: 113
+                courseName: 高等数学
+                overlaps: false
                 revision: 1
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1963,6 +2002,53 @@ paths:
         - 考试
       summary: 编辑考试、补关联或取消
       operationId: updateExam
+      description: 编辑冲突检测排除本考试；换课时同次提供新课程内的复习卷或清空旧绑定。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExamPatch"
+            example:
+              reviewPaperId: null
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Exam"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 考试
+      summary: 编辑考试、补关联或取消
+      operationId: putExam
       description: 编辑冲突检测排除本考试；换课时同次提供新课程内的复习卷或清空旧绑定。
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -4321,7 +4407,7 @@ components:
         reason:
           type: string
           minLength: 1
-          maxLength: 240
+          maxLength: 320
         resourceId:
           $ref: "#/components/schemas/Id"
     QuestionType:
@@ -6487,7 +6573,17 @@ components:
         - cancelledAt
         - remainingDays
         - revision
+        - courseName
+        - overlaps
       properties:
+        courseName:
+          anyOf:
+            - type: string
+              maxLength: 100
+            - type: "null"
+        overlaps:
+          type: boolean
+          description: 与本人其他未取消考试存在时间交叠，已取消场次始终为 false。
         title:
           type: string
           minLength: 1

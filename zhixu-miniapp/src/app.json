@@ -9,6 +9,8 @@
     "pages/course/index",
     "pages/todos/index",
     "pages/edit-todo/index",
+    "pages/exams/index",
+    "pages/exam/index",
     "pages/about/index"
   ],
   "window": {

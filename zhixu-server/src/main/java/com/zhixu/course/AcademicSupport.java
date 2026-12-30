@@ -43,6 +43,20 @@ public class AcademicSupport {
                 Long.class, owner).isEmpty()) throw UNAUTHENTICATED.failure();
     }
 
+    public void requireActive(long owner, long course, String paperId) {
+        boolean active = jdbc.query("""
+                SELECT c.archived_at IS NULL AND m.archived=0
+                FROM course c JOIN semester m ON m.user_id=c.user_id AND m.id=c.semester_id
+                WHERE c.user_id=? AND c.id=?
+                """, (r, i) -> r.getBoolean(1), owner, course).stream().findFirst().orElseThrow(NOT_FOUND::failure);
+        if (!active) throw STATE_CONFLICT.failure();
+        if (paperId != null && jdbc.queryForList("""
+                SELECT p.id FROM paper p JOIN paper_version v ON v.user_id=p.user_id AND v.paper_id=p.id
+                  AND v.id=p.current_version_id AND v.published_at IS NOT NULL
+                WHERE p.user_id=? AND p.course_id=? AND p.id=? AND p.archived_at IS NULL
+                """, Long.class, owner, course, id(paperId)).isEmpty()) throw NOT_FOUND.failure();
+    }
+
     public long insert(String sql, Object... args) {
         jdbc.update(sql, args);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);

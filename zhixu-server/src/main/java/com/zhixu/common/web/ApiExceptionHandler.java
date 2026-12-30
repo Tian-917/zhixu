@@ -1,6 +1,9 @@
 package com.zhixu.common.web;
 
+import java.util.List;
 import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import com.zhixu.common.SafeLog;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +20,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
-    public record Body(String code, String message, UUID requestId) {}
+    public record Body(String code, String message, UUID requestId,
+                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ApiError.Detail> details) {}
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Body> handle(Exception exception, HttpServletRequest request) {
@@ -29,7 +33,8 @@ public class ApiExceptionHandler {
         if (error == ApiError.METHOD_NOT_ALLOWED && exception instanceof ErrorResponse web) {
             response.headers(headers -> headers.setAllow(web.getHeaders().getAllow()));
         }
-        return response.body(new Body(error.name(), error.message, RequestTraceFilter.requestId(request)));
+        return response.body(new Body(error.name(), error.message, RequestTraceFilter.requestId(request),
+                exception instanceof ApiError.Failure failure ? failure.details : List.of()));
     }
 
     private ApiError translate(Exception exception) {

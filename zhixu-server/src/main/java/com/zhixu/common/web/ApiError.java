@@ -1,11 +1,14 @@
 package com.zhixu.common.web;
 
+import java.util.List;
+
 public enum ApiError {
     VALIDATION_ERROR(400, "请检查请求参数"),
     INVALID_CURSOR(400, "分页游标无效，请从第一页刷新"),
     UNAUTHENTICATED(401, "请重新登录"),
     NO_CURRENT_SEMESTER(404, "请先设置当前学期"),
     STATE_CONFLICT(409, "已归档，请先恢复学期或课程"),
+    EXAM_OVERLAP(409, "考试时间重叠，请核对后再保存"),
     SCHEDULE_IN_USE(409, "已有排课使用这些周次或节次，请先调整排课"),
     OUTSIDE_TEACHING_WEEKS(422, "所选日期不在本学期教学周内"),
     INVALID_SLOT(422, "请检查节次范围、时间顺序与重叠"),
@@ -33,16 +36,25 @@ public enum ApiError {
         this.message = message;
     }
 
+    public record Detail(String field, String reason, String resourceId) {}
+
     public Failure failure() {
-        return new Failure(this);
+        return failure(List.of());
+    }
+
+    public Failure failure(List<Detail> details) {
+        return new Failure(this, details);
     }
 
     public static final class Failure extends RuntimeException {
         private final ApiError error;
 
-        private Failure(ApiError error) {
+        final transient List<Detail> details;
+
+        private Failure(ApiError error, List<Detail> details) {
             super(error.name());
             this.error = error;
+            this.details = List.copyOf(details);
         }
 
         public ApiError error() {

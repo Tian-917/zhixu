@@ -1,0 +1,42 @@
+<view class="bar">
+  <view class="title">{{courseName || '考试安排'}}</view>
+  <navigator class="link" url="/pages/exam/index?courseId={{courseId}}&date={{monthly ? day : ''}}">＋ 添加考试</navigator>
+</view>
+<view wx:if="{{courseId}}" class="link" bindtap="allCourses">查看全部课程 ›</view>
+<view class="actions">
+  <button class="{{monthly ? 'quiet' : 'primary'}}" bindtap="view" data-mode="list">列表</button>
+  <button class="{{monthly ? 'primary' : 'quiet'}}" bindtap="view" data-mode="month">月历</button>
+</view>
+<view class="bar filters">
+  <text wx:for="{{filters}}" wx:key="value" class="{{filter === item.value ? 'link' : 'hint'}}"
+    data-value="{{item.value}}" bindtap="filterBy">{{item.label}}</text>
+</view>
+<view wx:if="{{loading && !rows.length}}" class="panel hint">正在读取考试…</view>
+<view wx:elif="{{error}}" class="panel error">{{error}}　<text class="link" bindtap="load">重试</text></view>
+<block wx:else>
+  <block wx:if="{{monthly}}">
+    <view class="panel">
+      <view class="bar"><text class="link" data-delta="-1" bindtap="move">‹ 上月</text>{{month}}<text class="link" data-delta="1" bindtap="move">下月 ›</text></view>
+      <view class="grid">
+        <text wx:for="{{weekdays}}" wx:key="*this" class="hint">{{item}}</text>
+        <block wx:for="{{days}}" wx:key="day">
+          <view wx:if="{{item.number}}" class="day {{item.today ? 'today' : ''}} {{day === item.day ? 'chosen' : ''}}"
+            data-day="{{item.day}}" bindtap="select">{{item.number}}<view class="badge">{{item.count ? item.count + '场' : ''}}</view></view>
+          <view wx:else/>
+        </block>
+      </view>
+    </view>
+    <view class="bar">{{day}} · {{rows.length}} 场<text class="link" data-delta="0" bindtap="move">回到今天</text></view>
+  </block>
+  <view wx:if="{{!rows.length}}" class="panel hint">{{monthly ? '这一天没有符合条件的考试' : '暂无符合条件的考试'}}</view>
+  <view wx:for="{{rows}}" wx:key="id" class="panel course">
+    <navigator url="{{item.detail}}">
+      <view class="bar">{{item.title}}<text class="link">{{item.label}}</text></view>
+      <view class="hint">{{item.range}}</view>
+      <view class="hint">{{item.location || '地点待定'}}　{{item.seat || ''}}</view>
+      <view class="error" wx:if="{{item.overlaps}}">与其他考试时间冲突</view>
+    </navigator>
+    <navigator class="link" url="{{item.course}}">{{item.courseName || '补选课程'}} ›</navigator>
+  </view>
+  <button wx:if="{{next}}" class="quiet" disabled="{{loading}}" bindtap="more">加载更多</button>
+</block>

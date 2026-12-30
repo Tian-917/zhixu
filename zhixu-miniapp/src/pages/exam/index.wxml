@@ -1,0 +1,55 @@
+<view wx:if="{{!ready && busy}}" class="panel hint">正在加载…</view>
+<block wx:if="{{ready && !editing}}">
+  <view class="panel course">
+    <view class="bar"><text class="link">{{exam.label}}</text><text class="link" bindtap="edit">编辑</text></view>
+    <view class="title">{{exam.title}}</view>
+    <view>{{exam.range}}</view>
+    <view class="hint">上海时间 · {{exam.location || '地点待定'}}　{{exam.seat || ''}}</view>
+    <view wx:if="{{exam.overlaps}}" class="error">与其他考试时间冲突</view>
+    <view class="hint" wx:if="{{exam.note}}">{{exam.note}}</view>
+    <navigator wx:if="{{exam.courseId}}" class="primary" url="{{exam.course}}">进入课程 · {{exam.courseName}}</navigator>
+    <button wx:else class="primary" bindtap="edit">补选课程</button>
+  </view>
+  <view class="actions" wx:if="{{!conflicts.length}}">
+    <button wx:if="{{exam.status === 'CANCELLED'}}" class="quiet" bindtap="save" disabled="{{busy}}">恢复考试</button>
+    <button wx:else class="quiet" bindtap="remove" data-action="cancel" disabled="{{busy}}">取消考试</button>
+    <button class="quiet danger" bindtap="remove" data-action="delete" disabled="{{busy}}">删除考试</button>
+  </view>
+</block>
+<view wx:if="{{ready && editing}}" class="panel">
+  <view class="bar">{{exam ? '编辑考试' : '添加考试'}}<text wx:if="{{exam}}" bindtap="load" class="link">放弃修改</text></view>
+  <block wx:if="{{!names.length}}">
+    <view class="hint">请先设置学期并新建课程，返回后再录入考试。</view>
+    <navigator class="primary" url="/pages/course/index">新建课程</navigator>
+  </block>
+  <block wx:else>
+    <text class="field">所属课程</text>
+    <picker range="{{names}}" value="{{course < 0 ? 0 : course}}" bindchange="input" data-field="course">
+      <view class="choice">{{names[course] || '请选择课程'}} ▾</view>
+    </picker>
+    <text class="field">考试名称</text>
+    <input maxlength="160" placeholder="例如 高数期末" value="{{title}}" bindinput="input" data-field="title"/>
+    <text class="field">开始 · 上海时间</text>
+    <view class="pair">
+      <picker mode="date" value="{{startDay}}" bindchange="input" data-field="startDay"><view class="choice">{{startDay}}</view></picker>
+      <picker mode="time" value="{{startTime}}" bindchange="input" data-field="startTime"><view class="choice">{{startTime}}</view></picker>
+    </view>
+    <text class="field">结束 · 跨天请调整结束日期</text>
+    <view class="pair">
+      <picker mode="date" value="{{endDay}}" bindchange="input" data-field="endDay"><view class="choice">{{endDay}}</view></picker>
+      <picker mode="time" value="{{endTime}}" bindchange="input" data-field="endTime"><view class="choice">{{endTime}}</view></picker>
+    </view>
+    <text class="field">地点</text><input maxlength="200" placeholder="选填" value="{{location}}" bindinput="input" data-field="location"/>
+    <text class="field">座位号</text><input maxlength="60" placeholder="选填" value="{{seat}}" bindinput="input" data-field="seat"/>
+    <text class="field">备注</text><textarea auto-height maxlength="10000" placeholder="选填" value="{{note}}" bindinput="input" data-field="note"/>
+    <button wx:if="{{!conflicts.length}}" class="primary" disabled="{{busy}}" bindtap="save">保存考试</button>
+  </block>
+</view>
+<view class="panel" wx:if="{{error}}">
+  <view class="error">{{error}}</view>
+  <block wx:if="{{conflicts.length}}">
+    <view class="hint" wx:for="{{conflicts}}" wx:key="*this">{{item}}</view>
+    <button class="primary" bindtap="confirmOverlap" disabled="{{busy}}">确认时间冲突，仍然保存</button>
+  </block>
+  <text wx:else class="link" bindtap="load">{{editing ? '放弃输入并重新加载' : '重新加载'}}</text>
+</view>

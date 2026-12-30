@@ -4,6 +4,22 @@
 </view>
 <account wx:if="{{!signed}}" />
 <block wx:else>
+  <view class="section bar">近期考试<navigator class="link" url="/pages/exams/index">查看月历与列表 ›</navigator></view>
+  <view wx:if="{{examLoading}}" class="panel hint">正在查考试…</view>
+  <view wx:elif="{{examError}}" class="panel error">{{examError}}　<text class="link" bindtap="refreshExams">重试</text></view>
+  <block wx:else>
+    <view class="panel course" wx:for="{{exams}}" wx:key="id">
+      <navigator url="{{item.course}}">
+        <view class="bar">{{item.title}}<text class="link">{{item.label}}</text></view>
+        <view class="hint">{{item.range}}　{{item.location || ''}}</view>
+      </navigator>
+      <view class="bar">
+        <navigator class="link" url="{{item.course}}">{{item.courseName || '补选课程'}} ›</navigator>
+        <navigator class="link" url="{{item.detail}}">查看考试</navigator>
+      </view>
+    </view>
+    <navigator wx:if="{{!upcoming}}" class="row" url="/pages/exam/index">暂无待考 · 添加考试</navigator>
+  </block>
   <view class="section bar">今日课程 <text class="hint">{{date}} {{week ? '· 第 ' + week + ' 周' : ''}}</text></view>
   <view wx:if="{{loading}}" class="panel">正在查课表…</view>
   <view wx:elif="{{message}}" class="panel">

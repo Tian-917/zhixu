@@ -47,7 +47,7 @@ class WechatLoginIT {
     @AfterEach
     void cleanup() {
         stub.now = null;
-        for (String table : List.of("idempotency_record", "todo", "todo_series", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
+        for (String table : List.of("idempotency_record", "todo", "todo_series", "exam", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                     stub.app, stub.app + "-other");
         }
@@ -130,6 +130,103 @@ class WechatLoginIT {
         } finally {
             client.destroyForcibly();
         }
+    }
+
+    private JsonNode nextExams(String token) throws Exception {
+        var response = get("/exams/next", token);
+        assertEquals(200, response.statusCode(), response.body());
+        return json.readTree(response.body());
+    }
+
+    private String examCourse(String token) throws Exception {
+        var owner = json.readTree(get("/me", token).body()).get("id").asString();
+        jdbc.update("""
+                INSERT INTO semester(user_id,name,first_monday,total_weeks,is_current)
+                VALUES (?,'秋季','2027-09-06',18,1)
+                """, owner);
+        jdbc.update("""
+                INSERT INTO course(user_id,semester_id,name)
+                SELECT user_id,id,'高数' FROM semester WHERE current_owner=?
+                """, owner);
+        return jdbc.queryForObject("SELECT id FROM course WHERE user_id=?", String.class, owner);
+    }
+
+    @Test
+    void nextExamAtShanghaiYearBoundaryAndAdjacentSlots() throws Exception {
+        String token = token("exam-clock");
+        assertTrue(nextExams(token).get("upcomingExam").isNull());
+        assertTrue(nextExams(token).get("ongoingExams").isEmpty());
+        stub.now = Instant.parse("2027-12-31T15:59:59.999999Z");
+        String body = """
+                {"courseId":"%s","title":"期末","startsAt":"2028-01-01T01:00:00Z","endsAt":"2028-01-01T03:00:00Z"}
+                """.formatted(examCourse(token));
+        var key = "exam-clock-first";
+        var first = request("POST", "/exams", token, body, key);
+        assertEquals(201, first.statusCode(), first.body());
+        var path = "/exams/" + json.readTree(first.body()).get("id").asString();
+        assertEquals(200, request("POST", "/exams", token, body, key).statusCode());
+        var second = body.replace("03:00", "04:00").replace("01:00", "03:00").replace("期末", "实验");
+        error(request("POST", "/exams", token, second, key), 409, "IDEMPOTENCY_CONFLICT");
+        assertEquals(201, request("POST", "/exams", token, second, "exam-clock-second").statusCode());
+        assertEquals(1, nextExams(token).get("upcomingExam").get("remainingDays").intValue());
+        stub.now = Instant.parse("2027-12-31T16:00:00Z");
+        assertEquals(0, nextExams(token).get("upcomingExam").get("remainingDays").intValue());
+        stub.now = Instant.parse("2028-01-01T00:59:59Z");
+        assertEquals("期末", nextExams(token).get("upcomingExam").get("title").asString());
+        stub.now = Instant.parse("2028-01-01T01:00:00Z");
+        var next = nextExams(token);
+        assertEquals("实验", next.get("upcomingExam").get("title").asString());
+        assertEquals("期末", next.get("ongoingExams").get(0).get("title").asString());
+        stub.now = Instant.parse("2028-01-01T03:00:00Z");
+        next = nextExams(token);
+        assertTrue(next.get("upcomingExam").isNull());
+        assertEquals(1, next.get("ongoingExams").size());
+        assertEquals("实验", next.get("ongoingExams").get(0).get("title").asString());
+        assertEquals("ENDED", json.readTree(get(path, token).body()).get("status").asString());
+        stub.now = Instant.parse("2028-01-01T04:00:00Z");
+        assertTrue(nextExams(token).get("ongoingExams").isEmpty());
+        assertTrue(nextExams(token).get("upcomingExam").isNull());
+        assertEquals(2, json.readTree(get("/exams?status=ENDED", token).body()).get("items").size());
+        assertEquals(204, request("DELETE", path, token, null, "\"1\"").statusCode());
+        error(request("POST", "/exams", token, body, key), 410, "RESOURCE_GONE");
+    }
+
+    @Test
+    void simultaneousExamsRequireConfirmationOnlyWithinOneAccount() throws Exception {
+        var token = token("exam-race");
+        var body = """
+                {"courseId":"%s","title":"期末","startsAt":"2027-12-31T16:00:00Z","endsAt":"2027-12-31T17:00:00Z"}
+                """;
+        var input = body.formatted(examCourse(token));
+        var pool = Executors.newFixedThreadPool(2);
+        var barrier = new CyclicBarrier(2);
+        var results = new ArrayList<Future<HttpResponse<String>>>();
+        try {
+            for (var key : List.of("exam-concurrent-a", "exam-concurrent-b")) {
+                results.add(pool.submit(() -> {
+                    barrier.await(5, TimeUnit.SECONDS);
+                    return request("POST", "/exams", token, input, key);
+                }));
+            }
+            var statuses = new HashSet<Integer>();
+            for (var result : results) {
+                var r = result.get(15, TimeUnit.SECONDS);
+                statuses.add(r.statusCode());
+                if (r.statusCode() == 409) {
+                    assertEquals("EXAM_OVERLAP", json.readTree(r.body()).get("code").asString());
+                    assertTrue(r.body().contains("2028-01-01 00:00"));
+                }
+            }
+            assertEquals(java.util.Set.of(201, 409), statuses);
+        } finally {
+            pool.shutdownNow();
+        }
+        String other = token("exam-other");
+        var theirs = request("POST", "/exams", other, body.formatted(examCourse(other)), "exam-concurrent-a");
+        assertEquals(201, theirs.statusCode(), theirs.body());
+        assertFalse(json.readTree(theirs.body()).get("overlaps").booleanValue());
+        assertEquals(1, json.readTree(get("/exams?month=2028-01", token).body()).get("items").size());
+        assertTrue(json.readTree(get("/exams?month=2027-12", token).body()).get("items").isEmpty());
     }
 
     private JsonNode todos(String token, String view) throws Exception {
