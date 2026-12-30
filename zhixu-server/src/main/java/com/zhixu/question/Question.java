@@ -61,14 +61,14 @@ public record Question(String id, int position, String type, String stem, BigDec
 
     private static void validateSource(JsonNode source) {
         fields(source, "kind", "section", "originalNumber", "excerpt", "firstPage", "lastPage",
-                "firstParagraph", "lastParagraph", "firstLine", "lastLine");
+                "firstParagraph", "lastParagraph", "firstLine", "lastLine", "firstAnswerLine", "lastAnswerLine");
         if (!source.has("section") || !source.has("originalNumber")
                 || !Set.of("TEXT", "PDF", "DOCX").contains(source.path("kind").asString("")))
             throw INVALID_CONTENT.failure();
         field(source, "section", null, 160);
         field(source, "originalNumber", null, 60);
         field(source, "excerpt", null, 10000);
-        for (String unit : List.of("Page", "Paragraph", "Line")) {
+        for (String unit : List.of("Page", "Paragraph", "Line", "AnswerLine")) {
             int min = 1;
             for (String prefix : List.of("first", "last")) {
                 var n = nullable(source.get(prefix + unit));

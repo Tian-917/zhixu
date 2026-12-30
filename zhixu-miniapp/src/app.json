@@ -13,6 +13,8 @@
     "pages/exam/index",
     "pages/paper/index",
     "pages/paper-edit/index",
+    "pages/paper-import/index",
+    "pages/paper-review/index",
     "pages/practice-session/index",
     "pages/about/index"
   ],

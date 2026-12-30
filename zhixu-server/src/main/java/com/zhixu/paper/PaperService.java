@@ -217,19 +217,33 @@ public class PaperService {
             if (p.draftVersionId() == null) throw VERSION_CONFLICT.failure();
             long version = id(p.draftVersionId());
             var draft = detail(owner, paper, version);
-            if (draft.questions().isEmpty() || draft.questions().size() > 500) throw INVALID_CONTENT.failure();
-            int position = 0;
-            for (var q : draft.questions()) q.validate(++position);
-            if (jdbc.update("""
-                    UPDATE paper_version SET published_at=UTC_TIMESTAMP(6),revision=revision+1
-                    WHERE user_id=? AND paper_id=? AND id=? AND published_at IS NULL
-                    """, owner, paper, version) != 1) throw VERSION_CONFLICT.failure();
-            jdbc.update("""
-                    UPDATE paper SET title=?,current_version_id=?,revision=revision+1 WHERE user_id=? AND id=?
-                    """, draft.version().title(), version, owner, paper);
+            publishVersion(owner, paper, version, draft);
             return version;
         }, version -> jdbc.query(VERSIONS + " AND v.id=?", PaperService::version, owner, paper, version)
                 .stream().findFirst().orElseThrow(NOT_FOUND::failure));
         return new Tagged<>(result.value(), get(owner, paper).revision());
+    }
+
+    public long importPaper(long owner, long course, String title, List<Question> items) {
+        support.lock(owner);
+        support.requireActive(owner, course, null);
+        long paper = support.insert("INSERT INTO paper(user_id,course_id,title) VALUES(?,?,?)", owner, course, title);
+        long version = newDraft(owner, paper, 1, title, null);
+        questions.replaceDraft(owner, paper, version, items);
+        publishVersion(owner, paper, version, detail(owner, paper, version));
+        return paper;
+    }
+
+    private void publishVersion(long owner, long paper, long version, Detail draft) {
+        if (draft.questions().isEmpty() || draft.questions().size() > 500) throw INVALID_CONTENT.failure();
+        int position = 0;
+        for (var q : draft.questions()) q.validate(++position);
+        if (jdbc.update("""
+                UPDATE paper_version SET published_at=UTC_TIMESTAMP(6),revision=revision+1
+                WHERE user_id=? AND paper_id=? AND id=? AND published_at IS NULL
+                """, owner, paper, version) != 1) throw VERSION_CONFLICT.failure();
+        jdbc.update("""
+                UPDATE paper SET title=?,current_version_id=?,revision=revision+1 WHERE user_id=? AND id=?
+                """, draft.version().title(), version, owner, paper);
     }
 }

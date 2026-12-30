@@ -34,6 +34,8 @@ export interface PageResult<T> { items: T[], nextCursor: string | null }
 
 export function paperError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code === 'DRAFT_CONFIRMED') return '草稿已确认，请到题库查看试卷'
+    if (error.code === 'RESOURCE_GONE') return '内容已过期或已删除，请返回刷新'
     if (error.code === 'VERSION_CONFLICT') return '试卷已在别处更新，请核对最新版本后再编辑'
     if (error.code === 'ANSWER_VERSION_CONFLICT') return '该题已在别处保存，请返回后重新打开'
     if (error.code === 'STATE_CONFLICT') return '请检查试卷、课程和学期是否已归档，或是否已有可练版本'

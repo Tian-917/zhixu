@@ -16,6 +16,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import com.zhixu.parser.DraftService;
+import com.zhixu.parser.TextDraftCleanup;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -49,7 +52,7 @@ class WechatLoginIT {
         stub.now = null;
         jdbc.update("UPDATE paper SET current_version_id=NULL WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                 stub.app, stub.app + "-other");
-        for (String table : List.of("idempotency_record", "todo", "todo_series", "exam", "schedule",
+        for (String table : List.of("idempotency_record", "import_draft", "todo", "todo_series", "exam", "schedule",
                 "grade", "submission", "answer", "practice_item", "practice", "question_option", "question_version", "paper_version",
                 "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
@@ -505,6 +508,37 @@ class WechatLoginIT {
                 .header("If-Match", "\"" + revision + "\"").header("Idempotency-Key", "publish-test-key-" + revision)
                 .POST(HttpRequest.BodyPublishers.noBody()).build();
         return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void confirmationRollsBackTogetherAndExpiryRemovesPrivateText(
+            @Autowired DraftService drafts, @Autowired TransactionTemplate transactions,
+            @Autowired TextDraftCleanup cleanup) throws Exception {
+        String token = token("text-rollback");
+        String course = examCourse(token);
+        long owner = jdbc.queryForObject("SELECT user_id FROM course WHERE id=?", Long.class, course);
+        String text = "1. [判断题] 甲\n参考答案\n1. 对";
+        String body = json.writeValueAsString(java.util.Map.of("courseId", course, "text", text, "title", "自测"));
+        var created = request("POST", "/drafts/text", token, body, "preview-rollback");
+        assertEquals(201, created.statusCode(), created.body());
+        long id = Long.parseLong(json.readTree(created.body()).get("id").asString());
+        transactions.executeWithoutResult(tx -> {
+            drafts.confirm(owner, id, "\"1\"");
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM question_version WHERE user_id=?", Integer.class, owner));
+            assertEquals("CONFIRMED", jdbc.queryForObject("SELECT status FROM import_draft WHERE id=?", String.class, id));
+            tx.setRollbackOnly();
+        });
+        for (var table : List.of("paper", "paper_version", "question_version"))
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id=?", Integer.class, owner));
+        var path = "/drafts/" + id;
+        assertEquals(text, json.readTree(get(path, token).body()).get("sourceExcerpt").asString());
+        jdbc.update("UPDATE import_draft SET expires_at=UTC_TIMESTAMP(6) WHERE id=?", id);
+        error(get(path, token), 410, "RESOURCE_GONE");
+        cleanup.purgeExpired();
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM import_draft WHERE id=? AND status='REMOVED' AND paper_id IS NULL
+                    AND candidates IS NULL AND source_excerpt IS NULL
+                """, Integer.class, id));
     }
 
     @Test

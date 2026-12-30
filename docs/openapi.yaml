@@ -2437,7 +2437,8 @@ paths:
     get:
       tags:
         - 文件与导入
-      summary: 分页查询文本和文件导入草稿
+      summary: 分页查询导入草稿
+      description: 当前支持文本来源，按 ID 倒序返回本人未过期且未删除的草稿。
       operationId: listImportDrafts
       parameters:
         - $ref: "#/components/parameters/CourseId"
@@ -2477,6 +2478,7 @@ paths:
         - 文件与导入
       summary: 粘贴文本生成待校对稿
       operationId: previewTextImport
+      description: 原文保留 24 小时，按分节与原题号定位卷尾答案。数量不一致时仅显示位置，必须人工校对。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -2696,6 +2698,53 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 文件与导入
+      summary: 微信端校对并替换候选题
+      operationId: updateImportDraft
+      description: candidates 提供时按数组顺序全量替换，包括拆分、合并、排除及缺答案。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
     delete:
       tags:
         - 文件与导入
@@ -2731,7 +2780,7 @@ paths:
         - 文件与导入
       summary: 确认导入并发布首版
       operationId: confirmImportDraft
-      description: 至少一条结构有效的 READY 题。锁定草稿后确认，已确认时同一草稿返回同一试卷及首版 ID。
+      description: 至少一条结构有效的 READY 题，无 REVIEW 题，跳过 EXCLUDED。锁定草稿后确认，已确认时即使携带旧修订号也返回同一试卷及首版 ID。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -5011,6 +5060,12 @@ components:
               minimum: 1
               maximum: 2147483647
             - type: "null"
+        firstAnswerLine:
+          type: integer
+          minimum: 1
+        lastAnswerLine:
+          type: integer
+          minimum: 1
         lastLine:
           anyOf:
             - type: integer
@@ -5141,6 +5196,7 @@ components:
             - $ref: "#/components/schemas/SourceLocation"
             - type: "null"
     ImportCandidate:
+      description: 文本来源使用从 1 开始的首尾行号。无法识别时 question 可为空，READY 必须有合法题目且 issues 为空。
       type: object
       additionalProperties: false
       required:

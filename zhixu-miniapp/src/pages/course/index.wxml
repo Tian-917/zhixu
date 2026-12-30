@@ -21,6 +21,7 @@
     </view>
   </view>
   <view class="panel bar">
+    <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/paper-import/index?courseId={{course.id}}">导入文本试卷 ›</navigator>
     <navigator class="link" url="/pages/exams/index?courseId={{course.id}}">查看本课考试 ›</navigator>
     <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/exam/index?courseId={{course.id}}">＋ 添加考试</navigator>
   </view>

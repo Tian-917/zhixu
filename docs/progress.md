@@ -266,3 +266,24 @@
 
 - 微信 API 使用测试适配器，换码使用测试替身。真实换码和真机交互仍需知序 AppID、服务端微信私有配置、合法 HTTPS 域名与体验成员权限。待复验窄屏编辑、长卷与弱网、多端冲突、离开提醒和实际请求头。预览分批渲染，整卷读写的容量上限仍待压力测试。
 - 第 15 步实现文本导入和人工校对，复用题目校验、稳定选项键与版本发布逻辑。第 18 步补齐自动暂存、题位恢复、答题卡、随机与按题型练习。第 19 步实现交卷、判分及自评给分。本步的历史成绩测试使用预置数据，未执行正式交卷判分流程。
+
+## 第 15 步 · 文本导入与人工校对 · 2026-12-30
+
+### 已完成与修改文件
+
+- 在知序独立检出 `D:/ZhiXu/.local/知序` 续开发。初始工作树干净，GitHub main 与本地均为 `7de0983`。项目未包含指定的 `zhixu-docs/`，按前序记录阅读桌面两份同名指南和本库进度。外层校园一站代码、未提交工作及 Git 配置保持原状。
+- [后端 parser 包](../zhixu-server/src/main/java/com/zhixu/parser/) 新增 TextParser、DraftController、DraftService、TextDraftCleanup，修改 common/web/ApiError、paper/PaperService 和 question/Question。纯解析模块按分节、题号和行范围识别七种题型，独立记录题目和参考答案来源。复用 V2 导入稿表、题目校验和首版发布事务，无新增迁移或依赖。支持本人列表、创建去重、条件保存、撤销、确认和过期清理。
+- [小程序](../zhixu-miniapp/src/) 更新 app.json、api/paper.ts、pages/bank、course 和 paper-edit，提取 api/question-editor.ts 及 paper-edit/question.wxml。新增 api/draft.ts、pages/paper-import 和 paper-review。支持复制模板、原文对照、定位待校对题、修正、拆分、合并、排除、撤销最近 20 次未保存操作、重开、整卷预览与确认。确认即发布本人可练的首版。
+- 更新 [OpenAPI](openapi.yaml)、[数据模型](model.md)、[原型](pages.md)、[验收步骤与模板](miniapp.md#第-15-步--文本导入与人工校对复验) 和本进度。测试修改 WechatLoginIT、http.cjs、package.test.cjs，新增 [TextParserTest](../zhixu-server/src/test/java/com/zhixu/parser/TextParserTest.java)、[draft.test.cjs](../zhixu-miniapp/tests/draft.test.cjs) 和 [draft-http.cjs](../zhixu-miniapp/tests/draft-http.cjs)。
+
+### 测试与回归证据
+
+- Java 17、Node 24.18.0、MySQL 8.4.13.1，npm 使用本机缓存。修正初次编译时页面方法返回类型推断后，运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13415 -HttpPort 18415`。客户端 30、Java 单元及 MVC 25、集成 23、原解析样卷 15，合计 93 项通过，零跳过。两套空库 V1–V3 迁移成功，回滚探针 0 行，单 JAR 健康 UP。
+- 严格 TypeScript、依赖锁和生产配置检查通过。`node scripts/contract/validate.mjs` 验证 57 条路径、92 个操作、77 个原型操作和 54 个不同示例。`pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 编译 23 份 WXML/WXS 和 7 份 WXSS。本机证据位于 `.local/step15-final.log`、`.local/mini-compiler/`、`zhixu-server/target/{surefire-reports,failsafe-reports}/`，未提交运行产物。
+- 正常案例经编译后页面逻辑、真实回环 HTTP 和隔离 MySQL 验证。三题模板重排选项后正确答案仍跟随稳定键，整卷预览正确。确认前未新增试卷。六路并发确认仅新增一卷一版，回执一致。再发 V2 后重试仍返回 V1。另在事务内确认后强制回滚，新增试卷、版本和题目均为 0，草稿原文保留。
+- 异常案例删除第 2 题答案后，三题均保留为空且待校对。人工选择、排除、标无答案后只入库两题，题序连续。覆盖中文标点、CRLF、跨行题干和选项、题内小数、倒序答案、同节重号、分节重号、无题号原文、撤销、过期清理、过期修订、越界行号、错配来源和跨账号拒绝。既有登录续期、上传封装、课程课表、待办、考试、手录、试卷改版、练习历史和原样卷回归通过。
+
+### 待实测、遗留与下一步
+
+- 微信 API 与换码使用测试替身，未完成微信真实登录、模拟器及真机验收。待知序 AppID、服务端私有配置、合法 HTTPS 域名和体验成员就绪后，复验大段粘贴、长卷渲染、弱网确认、离开提醒和跨设备校对。容量上限仍待实测。
+- 当前按逐行模板识别，复杂排版及无法可靠定位的内容需对照原文人工修正。草稿可校对 24 小时，确认或删除即清除原文和候选，拆分保留原片段范围。下一步第 16 步「私有文件上传与清理」。PDF、DOCX 的解析任务留到第 17 步复用校对流程。

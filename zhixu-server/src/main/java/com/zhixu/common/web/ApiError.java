@@ -10,6 +10,7 @@ public enum ApiError {
     UNAUTHENTICATED(401, "请重新登录"),
     NO_CURRENT_SEMESTER(404, "请先设置当前学期"),
     STATE_CONFLICT(409, "已归档，请先恢复学期或课程"),
+    DRAFT_CONFIRMED(409, "草稿已确认，请到题库查看试卷"),
     ANSWER_VERSION_CONFLICT(409, "该题已有较新的答案，请先同步"),
     EXAM_OVERLAP(409, "考试时间重叠，请核对后再保存"),
     SCHEDULE_IN_USE(409, "已有排课使用这些周次或节次，请先调整排课"),

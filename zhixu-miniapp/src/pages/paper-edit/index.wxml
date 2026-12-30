@@ -20,29 +20,7 @@
         <text wx:if="{{index + 1 < labels.length}}" class="link" data-step="1" bindtap="shift">下移</text>
         <text class="link danger" bindtap="remove">删除题目</text>
       </view>
-      <view class="field">题干</view><textarea auto-height maxlength="10000" value="{{q.stem}}" data-field="stem" bindinput="input" placeholder="输入题目" />
-      <view class="field">分值</view><input type="digit" value="{{q.score}}" data-field="score" bindinput="input" />
-      <view class="bar"><text class="field">参考答案（选填）</text><text class="link" bindtap="clear">标记无答案</text></view>
-      <block wx:if="{{q.options.length}}">
-        <view class="hint">点选字母标记答案，再点取消。重排后答案跟随选项。</view>
-        <view class="option-edit" wx:for="{{q.options}}" wx:key="key" wx:for-index="n" wx:for-item="o">
-          <text class="chip {{o.selected ? 'selected' : ''}}" data-action="answer" data-index="{{n}}" bindtap="choice">{{o.selected ? '✓ ' : ''}}{{letters[n]}}</text>
-          <textarea auto-height maxlength="10000" value="{{o.body}}" data-field="body" data-index="{{n}}" bindinput="input" placeholder="输入选项" />
-          <view class="bar">
-            <text class="link" wx:if="{{n > 0}}" data-action="up" data-index="{{n}}" bindtap="choice">↑</text>
-            <text class="link" wx:if="{{n + 1 < q.options.length}}" data-action="down" data-index="{{n}}" bindtap="choice">↓</text>
-            <text class="link danger" wx:if="{{q.options.length > 2}}" data-action="remove" data-index="{{n}}" bindtap="choice">删</text>
-          </view>
-        </view>
-        <view class="link" wx:if="{{q.options.length < 30}}" bindtap="choice" data-action="add">＋ 添加选项</view>
-      </block>
-      <picker wx:elif="{{q.type === 'TRUE_FALSE'}}" range="{{judgments}}" value="{{q.judgment}}" bindchange="judge"><view class="choice">{{judgments[q.judgment]}} ▾</view></picker>
-      <block wx:else>
-        <textarea auto-height maxlength="10000" value="{{q.text}}" data-field="text" bindinput="input" placeholder="{{q.type === 'FILL' ? '每行一个空，按题干顺序填写' : '输入参考答案'}}" />
-        <view wx:if="{{q.type === 'FILL'}}" class="link" bindtap="exact">{{q.exact ? '☑' : '□'}} 逐空完全匹配</view>
-      </block>
-      <view class="hint">无答案仍可练习，需自评。简答、计算、论述及未设规则的填空题也需自评。</view>
-      <view class="field">解析（选填）</view><textarea auto-height maxlength="10000" value="{{q.explanation}}" data-field="explanation" bindinput="input" placeholder="记录解题思路" />
+      <include src="question.wxml" />
     </view>
     <picker range="{{typeNames}}" bindchange="chooseType" wx:if="{{labels.length < 500}}"><view class="quiet">＋ 添加题目</view></picker>
   </block>

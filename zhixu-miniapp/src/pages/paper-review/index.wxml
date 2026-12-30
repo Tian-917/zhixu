@@ -1,0 +1,47 @@
+<import src="../paper/preview.wxml" />
+<block wx:if="{{ready}}">
+  <view class="bar">
+    <text class="eyebrow">保留 {{kept}} / {{count}} 题</text>
+    <text class="link" wx:if="{{pending}}" bindtap="turn">定位待校对 · {{pending}}</text>
+    <text class="link" wx:if="{{!pending && kept}}" bindtap="preview">{{previewing ? '继续校对' : '整卷预览'}}</text>
+    <text class="link" wx:if="{{undoable && !previewing}}" bindtap="undo">撤销上一步</text>
+  </view>
+  <input value="{{title}}" maxlength="160" data-field="title" bindinput="input" disabled="{{busy}}" placeholder="试卷标题" />
+  <template wx:if="{{previewing}}" is="preview" data="{{rows: visible, part: part, parts: parts}}" />
+  <block wx:elif="{{q}}">
+    <view class="actions">
+      <button class="quiet" disabled="{{!index || busy}}" data-step="-1" bindtap="turn">上一题</button>
+      <text>{{index+1}} / {{count}}</text>
+      <button class="quiet" disabled="{{index+1 >= count || busy}}" data-step="1" bindtap="turn">下一题</button>
+    </view>
+    <view class="panel">
+      <view class="bar"><text class="eyebrow">{{location}}</text><text class="link" bindtap="original">{{full ? '仅看本题' : '查看全文'}}</text></view>
+      <scroll-view scroll-y style="height: 300rpx"><text user-select style="white-space: pre-wrap">{{source}}</text></scroll-view>
+      <view class="reference" wx:if="{{answer}}">{{answer}}</view>
+      <view class="hint danger" wx:if="{{reason}}">{{reason}}</view>
+    </view>
+    <view class="panel">
+      <view class="bar">
+        <picker range="{{typeNames}}" bindchange="chooseType" disabled="{{busy || excluded}}"><text class="link">{{label}} ▾</text></picker>
+        <text class="tag">{{status}}</text>
+        <text class="link" bindtap="exclude">{{excluded ? '恢复本题' : '排除本题'}}</text>
+      </view>
+      <block wx:if="{{!excluded}}">
+        <include src="../paper-edit/question.wxml" />
+        <view class="bar">
+          <picker wx:if="{{cuts.length && count < 500}}" range="{{cuts}}" bindchange="split"><text class="link">按行拆分 · 重填答案 ▾</text></picker>
+          <text class="hint" wx:else>在题干内换行后可拆分</text>
+          <text wx:if="{{index+1 < count}}" class="link" bindtap="merge">合并下一题</text>
+        </view>
+        <button class="quiet" wx:if="{{needsReview}}" bindtap="accept" disabled="{{busy}}">核对完成 · 空答案留作自评</button>
+      </block>
+    </view>
+  </block>
+  <view class="actions">
+    <button class="quiet" disabled="{{busy}}" bindtap="save">保存草稿</button>
+    <button class="primary" disabled="{{busy || pending || !kept}}" loading="{{busy}}" bindtap="confirm">确认入库</button>
+  </view>
+  <view class="link danger" bindtap="remove">删除草稿</view>
+</block>
+<view class="hint" wx:elif="{{busy}}">读取草稿中…</view>
+<view class="error" wx:if="{{error}}">{{error}}<button wx:if="{{!ready}}" class="quiet" bindtap="load">重试</button></view>

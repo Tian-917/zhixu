@@ -1,0 +1,21 @@
+<view class="bar"><text class="eyebrow">粘贴试卷 · 仅本人可见</text><text class="link" bindtap="copy">复制样例</text></view>
+<view class="panel">
+  <picker range="{{names}}" value="{{selected < 0 ? 0 : selected}}" bindchange="pick" disabled="{{busy}}" wx:if="{{names.length}}">
+    <view class="choice">{{names[selected] || '选择课程'}} ▾</view>
+  </picker>
+  <navigator wx:elif="{{!busy}}" class="link" url="/pages/course/index">先创建课程 ›</navigator>
+  <view class="field">试卷标题</view>
+  <input maxlength="160" data-field="title" value="{{title}}" bindinput="input" disabled="{{busy}}" placeholder="例如 高等数学自测卷" />
+  <view class="field">原文 · 最多 20 万字、500 题</view>
+  <textarea style="height: 420rpx" maxlength="200000" data-field="text" value="{{text}}" bindinput="input" disabled="{{busy}}" placeholder="长按粘贴试卷，或先点右上角「复制样例」" />
+  <view class="hint">每题、每个选项和每条答案各起一行。卷尾写“参考答案”，按原题号列出。分节时题目和答案使用同名标题，如 [甲]。</view>
+  <view class="hint">仅导入有权使用的内容。草稿可校对 24 小时，确认才会入库。</view>
+  <button class="primary" bindtap="parse" disabled="{{busy}}" loading="{{busy}}">开始识别</button>
+  <navigator class="quiet" wx:if="{{selected >= 0}}" url="/pages/paper-edit/index?courseId={{courseId}}">改用手录</navigator>
+</view>
+<view class="error" wx:if="{{error}}">{{error}} <text class="link" bindtap="onShow">刷新列表</text></view>
+<view class="section">继续校对</view>
+<navigator class="row" wx:for="{{drafts}}" wx:key="id" url="/pages/paper-review/index?id={{item.id}}">
+  <view>{{item.title}}<view class="hint">课程 #{{item.courseId}} · 草稿 #{{item.id}}</view></view>
+</navigator>
+<view class="hint" wx:if="{{!drafts.length && !busy}}">暂无待校对草稿</view>
