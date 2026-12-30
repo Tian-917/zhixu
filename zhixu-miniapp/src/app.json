@@ -11,6 +11,9 @@
     "pages/edit-todo/index",
     "pages/exams/index",
     "pages/exam/index",
+    "pages/paper/index",
+    "pages/paper-edit/index",
+    "pages/practice-session/index",
     "pages/about/index"
   ],
   "window": {

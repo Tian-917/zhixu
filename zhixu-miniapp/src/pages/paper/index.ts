@@ -1,0 +1,93 @@
+import { change, confirmRemoval, Creation, list } from '../../api/academic'
+import { Course } from '../../api/contracts'
+import { Detail, Paper, Practice, Run, Version, names, types, paperError, preview, previewPages } from '../../api/paper'
+import { session } from '../../api/session'
+
+Page({
+  data: {
+    paper: null as Paper | null, versions: [] as Version[], selected: null as Version | null,
+    part: 0, parts: 1, rows: [] as ReturnType<typeof preview>[], history: [] as Practice[],
+    course: '', instructions: '', busy: false, error: '', total: '', self: 0, summary: '', reveal: false,
+  },
+  path: '', creation: new Creation(),
+  pages: [] as ReturnType<typeof previewPages>,
+  turn(e: WechatMiniprogram.TouchEvent) {
+    const part = this.data.part + Number(e.currentTarget.dataset.step)
+    if (this.pages[part]) {
+      this.setData({ part, rows: this.pages[part] })
+      wx.pageScrollTo({ scrollTop: 0, duration: 0 })
+    }
+  },
+  onLoad(query: Record<string, string | undefined>): void {
+    this.path = '/papers/' + encodeURIComponent(query.id || '')
+    this.creation = new Creation()
+  },
+  onShow(): Promise<void> { return this.reload() },
+  async run(action: () => Promise<void>) {
+    if (this.data.busy) return
+    this.setData({ busy: true, error: '' })
+    try { await action() }
+    catch (error) { this.setData({ error: paperError(error) }) }
+    finally { this.setData({ busy: false }) }
+  },
+  reload() { return this.run(() => this.load()) },
+  async load() {
+    this.setData({ paper: null, selected: null, history: [], rows: [] })
+    const paper = await session.request<Paper>(this.path)
+    const [course, versions, history] = await Promise.all([
+      session.request<Course>('/courses/' + paper.courseId), list<Version>(this.path + '/versions'),
+      list<Practice>('/practices?paperId=' + paper.id),
+    ])
+    if (versions.length) await this.showVersion(versions[0].id)
+    this.setData({ paper, versions, history, course: course.name })
+  },
+  async showVersion(id: string) {
+    const detail = await session.request<Detail>(this.path + '/versions/' + id)
+    const total = detail.questions.reduce((sum, q) => sum + Math.round(q.maxScore * 100), 0) / 100
+    const summary = types.map(type => {
+      const count = detail.questions.filter(q => q.type === type).length
+      return count ? names[type] + ' ' + count : ''
+    }).filter(Boolean).join('　')
+    this.pages = previewPages(detail.questions)
+    this.setData({ selected: detail.version, summary, rows: this.pages[0], part: 0, parts: this.pages.length,
+      reveal: !detail.version.publishedAt, instructions: detail.instructions || '',
+      total: String(total), self: detail.questions.filter(q => !q.autoRule).length })
+  },
+  revealAnswers() { this.setData({ reveal: !this.data.reveal }) },
+  select(e: WechatMiniprogram.TouchEvent) {
+    return this.run(() => this.showVersion(e.currentTarget.dataset.id))
+  },
+  publish() {
+    return this.run(async () => {
+      const { paper, selected } = this.data
+      if (!paper || !selected || selected.id !== paper.draftVersionId) return
+      if (!await confirmRemoval('发布供本人练习', '发布后仅自己可练。新练习使用此版本，原练习继续使用旧版。')) return
+      await this.creation.submit<Version>(this.path + '/publish', {}, paper.revision)
+      await this.load()
+    })
+  },
+  copy() {
+    return this.run(async () => {
+      const version = this.data.selected!
+      const title = Array.from(version.title).slice(0, 155).join('') + ' · 副本'
+      const paper = await this.creation.submit<Paper>(this.path + '/copy', { title, versionId: version.id })
+      wx.navigateTo({ url: '/pages/paper/index?id=' + paper.id })
+    })
+  },
+  archive() {
+    return this.run(async () => {
+      const paper = this.data.paper!
+      const archived = !paper.archivedAt
+      if (archived && !await confirmRemoval('归档试卷', '暂停编辑与新练习，保留所有版本和作答。')) return
+      await change(this.path, 'PUT', { archived }, paper.revision)
+      await this.load()
+    })
+  },
+  start() {
+    return this.run(async () => {
+      const paper = this.data.paper!
+      const result = await this.creation.submit<Run>('/practices', { paperId: paper.id, mode: 'ORDERED' })
+      wx.navigateTo({ url: '/pages/practice-session/index?id=' + result.practice.id })
+    })
+  },
+})

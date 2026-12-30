@@ -43,13 +43,13 @@ export async function list<T>(path: string) {
 export class Creation {
   private input = ''
   private key = ''
-  async submit<T>(path: string, data: object) {
-    const input = path + JSON.stringify(data)
+  async submit<T>(path: string, data: object, revision?: number) {
+    const input = JSON.stringify([path, data, revision])
     if (input !== this.input) {
       this.input = input
       this.key = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2).padEnd(12, '0')
     }
-    const result = await change<T>(path, 'POST', data, undefined, this.key)
+    const result = await change<T>(path, 'POST', data, revision, this.key)
     this.input = ''
     return result
   }
@@ -58,7 +58,8 @@ export class Creation {
 export async function change<T>(path: string, method: 'PUT' | 'POST' | 'DELETE', data?: object,
                                 revision?: number, key?: string) {
   const cache = session.accountCache()
-  const headers = key ? { 'Idempotency-Key': key } : revision ? { 'If-Match': '"' + revision + '"' } : {}
+  const headers = { ...(key ? { 'Idempotency-Key': key } : {}),
+    ...(revision ? { 'If-Match': '"' + revision + '"' } : {}) }
   try {
     return await session.request<T>(path, method, data, headers)
   } finally {

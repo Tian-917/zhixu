@@ -1,3 +1,21 @@
-<view class="hero"><view class="kicker">题库</view><view class="title">我的复习卷</view></view>
-<view class="panel">按课程整理试卷<view class="hint">建好课程后，可以把同一门课的复习资料收在一起。试卷录入与导入功能尚未开放。</view></view>
-<account />
+<view class="hero"><view class="kicker">题库 · 仅本人可见</view><view class="title">我的复习卷</view></view>
+<block wx:if="{{signed}}">
+  <picker wx:if="{{targets.length}}" range="{{targetNames}}" bindchange="create">
+    <view class="primary">＋ 新建试卷 · 选择课程</view>
+  </picker>
+  <view wx:elif="{{!loading && !error}}" class="panel">先建一门课程，再手工录题
+    <navigator class="quiet" url="/pages/course/index">去建课或设置学期</navigator>
+  </view>
+  <view class="pair panel">
+    <picker range="{{names}}" value="{{course}}" data-field="course" bindchange="pick"><view class="choice">{{names[course]}} ▾</view></picker>
+    <picker range="{{filters}}" value="{{filter}}" data-field="filter" bindchange="pick"><view class="choice">{{filters[filter]}} ▾</view></picker>
+  </view>
+  <navigator wx:for="{{rows}}" wx:key="id" class="row course" style="border-color:{{item.color || '#176955'}}" url="/pages/paper/index?id={{item.id}}">
+    <view><view class="eyebrow">{{item.course}}</view><view class="stem">{{item.title}}</view><view class="hint">{{item.label}}</view></view>
+  </navigator>
+  <view class="panel" wx:if="{{!rows.length && !loading && !error}}">{{course || filter ? '没有符合条件的试卷，试试其他筛选。' : '还没有试卷。选一门课，录下第一道题。'}}</view>
+  <view class="hint" wx:if="{{loading}}">正在读取题库…</view>
+  <view class="error" wx:elif="{{error}}">{{error}}<button class="quiet" bindtap="retry">重试</button></view>
+  <button class="quiet" wx:elif="{{next}}" bindtap="more">加载更多</button>
+</block>
+<block wx:else><view class="panel">登录后，选择课程即可新建试卷。</view><account /></block>

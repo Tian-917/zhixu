@@ -105,6 +105,8 @@ flowchart TD
 
 ### 题库 `/pages/bank/index`
 
+第 14 步已接通按课程和状态分页、选择活动课程建卷、手工编辑、预览、发布、复制与归档。未建课时可先去学期设置和建课，返回后重选课程。导入入口随第 15 步接入。
+
 | 项 | 原型 |
 | --- | --- |
 | 入口与布局 | 「题库」Tab，或首页「去题库」。`[全部课程 ▾] [状态 ▾]`、试卷卡列表、底部 `[新建试卷] [导入试卷]`。 |
@@ -116,12 +118,14 @@ flowchart TD
 
 ### 试卷详情 `/pages/paper/index?id=<paperId>`
 
+第 14 步可在草稿、当前版和历史版间切换。已发布版默认折叠参考答案。选当前版开始顺序练习，选草稿发布，历史版可另复制为新卷。下表的彻底删除、加入待办和其他练习模式留待相应步骤。
+
 | 项 | 原型 |
 | --- | --- |
 | 入口与布局 | 题库、课程的推荐卷、复习待办或导入确认。`课程 / 标题 / 版本`、题型与数量、原卷进度、可用操作。 |
 | 按钮 | 「开始练习」选择顺序、随机或题型。「继续练习」打开已有 `practiceId`。「编辑」「发布」「复制草稿」「加入待办」「归档」「删除」。 |
 | 状态 | 草稿可预览及发布，可练可开始或续答，归档保留历史和现有续答。删除确认显示关联计数和影响，取消关闭弹窗，失败保留页面。 |
-| 接口 | `GET /papers/{id}`、`GET /papers/{id}/versions`、`POST /papers/{id}/publish`、`POST /papers/{id}/copy`、`PATCH /papers/{id}`、`GET /papers/{id}/deletion-preview`、`DELETE /papers/{id}`、`POST /practices`。 |
+| 接口 | `GET /papers/{id}`、`GET /papers/{id}/versions`、`GET /papers/{id}/versions/{versionId}`、`PUT /papers/{id}`、`POST /papers/{id}/publish`、`POST /papers/{id}/copy`、`PATCH /papers/{id}`、`GET /papers/{id}/deletion-preview`、`DELETE /papers/{id}`、`POST /practices`。 |
 | 返回 | 普通返回到题库、课程或待办。确认删除且成功后回来源列表，课程页重新加载。 |
 | 对应 | ZX-009、ZX-011、ZX-016、ZX-021、ZX-023 |
 
@@ -170,6 +174,8 @@ flowchart TD
 | 对应 | ZX-009、ZX-016、ZX-019、ZX-022 |
 
 ### 答题与答题卡 `/pages/practice-session/index?id=<practiceId>`
+
+第 14 步已支持顺序练习、手动保存本题和从试卷详情打开历史练习。缺答案或无自动规则时显示「需自评」。当前从首题打开，自动暂存、恢复题位、随机与按题型练习及答题卡在第 18 步接续。
 
 | 项 | 原型 |
 | --- | --- |

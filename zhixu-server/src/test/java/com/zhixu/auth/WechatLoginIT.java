@@ -47,7 +47,11 @@ class WechatLoginIT {
     @AfterEach
     void cleanup() {
         stub.now = null;
-        for (String table : List.of("idempotency_record", "todo", "todo_series", "exam", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
+        jdbc.update("UPDATE paper SET current_version_id=NULL WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
+                stub.app, stub.app + "-other");
+        for (String table : List.of("idempotency_record", "todo", "todo_series", "exam", "schedule",
+                "grade", "submission", "answer", "practice_item", "practice", "question_option", "question_version", "paper_version",
+                "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                     stub.app, stub.app + "-other");
         }
@@ -493,6 +497,76 @@ class WechatLoginIT {
         error(get(path, bob), 404, "NOT_FOUND");
         var restored = request("PATCH", path, alice, "{\"archived\":false}", "\"2\"");
         assertTrue(json.readTree(restored.body()).get("archivedAt").isNull());
+    }
+
+    private HttpResponse<String> publish(String path, String token, int revision) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path + "/publish"))
+                .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + token)
+                .header("If-Match", "\"" + revision + "\"").header("Idempotency-Key", "publish-test-key-" + revision)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void publishingAnotherVersionPreservesSubmittedAnswersAndGrades() throws Exception {
+        var token = token("paper-history");
+        var course = examCourse(token);
+        var created = request("POST", "/papers", token,
+                "{\"title\":\"高数\",\"courseId\":\"" + course + "\"}", "create-test-paper");
+        assertEquals(201, created.statusCode());
+        var paper = json.readTree(created.body()).get("id").asString();
+        String path = "/papers/" + paper;
+        error(publish(path, token, 1), 422, "INVALID_CONTENT");
+        String body = """
+                {"title":"高数","questions":[{"type":"TRUE_FALSE","stem":"一加一等于二",
+                "maxScore":2,"options":[],"referenceAnswer":{"value":true}}]}
+                """;
+        var draft = request("PUT", path + "/draft", token, body, "\"1\"");
+        assertEquals("\"2\"", draft.headers().firstValue("ETag").orElseThrow());
+        var published = publish(path, token, 2);
+        assertEquals("\"3\"", published.headers().firstValue("ETag").orElseThrow());
+        var snapshot = path + "/versions/" + json.readTree(published.body()).get("id").asString();
+        var before = get(snapshot, token).body();
+        var started = request("POST", "/practices", token,
+                "{\"paperId\":\"" + paper + "\",\"mode\":\"ORDERED\"}", "practice-test-key");
+        assertEquals(201, started.statusCode());
+        var result = json.readTree(started.body());
+        var practice = result.get("practice").get("id").asString();
+        var item = result.get("items").get(0).get("id").asString();
+        var answerPath = "/practices/" + practice + "/answers/" + item;
+        assertEquals(200, request("PUT", answerPath, token,
+                "{\"expectedRevision\":0,\"answer\":{\"value\":true}}", null).statusCode());
+
+        // Step 19 owns submission and grading. Seed a completed attempt to check its historical joins.
+        jdbc.update("UPDATE practice SET status='SUBMITTED' WHERE id=?", practice);
+        jdbc.update("""
+                INSERT INTO submission(user_id,practice_id,request_key)
+                SELECT user_id,id,'submitted-test-key' FROM practice WHERE id=?
+                """, practice);
+        jdbc.update("""
+                INSERT INTO grade(user_id,practice_id,practice_item_id,status,score)
+                SELECT user_id,practice_id,id,'AUTO',2 FROM practice_item WHERE id=?
+                """, item);
+        var history = """
+                SELECT g.*,s.submitted_at,q.id question_id,q.stem,q.max_score,q.reference_answer,a.payload,a.revision answer_rev
+                FROM grade g JOIN submission s USING(user_id,practice_id)
+                JOIN answer a ON a.user_id=g.user_id AND a.practice_item_id=g.practice_item_id
+                JOIN practice_item i ON i.user_id=g.user_id AND i.id=g.practice_item_id
+                JOIN question_version q ON q.user_id=i.user_id AND q.id=i.question_version_id
+                WHERE g.practice_id=?
+                """;
+        var grade = jdbc.queryForMap(history, practice);
+        var changed = body.replace("等于二", "等于三").replace("true", "false").replace(":2", ":5");
+        var nextDraft = request("PUT", path + "/draft", token, changed, "\"3\"");
+        assertEquals("\"4\"", nextDraft.headers().firstValue("ETag").orElseThrow());
+        assertEquals("\"4\"", get(path + "/draft", token).headers().firstValue("ETag").orElseThrow());
+        error(publish(path, token, 3), 412, "VERSION_CONFLICT");
+        var next = publish(path, token, 4);
+        assertEquals(2, json.readTree(next.body()).get("versionNo").intValue());
+        assertEquals(before, get(snapshot, token).body());
+        assertEquals(grade, jdbc.queryForMap(history, practice));
+        error(request("PUT", answerPath, token, "{\"expectedRevision\":1,\"answer\":null}", null),
+                409, "STATE_CONFLICT");
     }
 
     @Test

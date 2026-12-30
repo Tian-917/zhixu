@@ -1,0 +1,21 @@
+<view class="eyebrow">{{title}}</view>
+<view class="error" wx:if="{{error}}">{{error}}<button wx:if="{{!item}}" class="quiet" bindtap="load">重试</button></view>
+<block wx:if="{{item}}">
+  <view class="section bar">第 {{index + 1}} / {{count}} 题<text class="tag" wx:if="{{item.selfReview}}">需自评</text></view>
+  <view class="panel">
+    <view class="eyebrow">{{label}} · {{item.maxScore}} 分</view>
+    <view class="stem">{{item.stem}}</view>
+    <view class="option-row" wx:for="{{form.options}}" wx:key="key" bindtap="input" data-key="{{item.key}}">
+      <text class="chip {{item.selected ? 'selected' : ''}}">{{item.selected ? '✓ ' : ''}}{{letters[index]}}</text><text>{{item.body}}</text>
+    </view>
+    <picker wx:if="{{item.type === 'TRUE_FALSE'}}" range="{{judgments}}" value="{{form.judgment}}" bindchange="input"><view class="choice">{{judgments[form.judgment]}} ▾</view></picker>
+    <textarea wx:elif="{{!item.options.length}}" maxlength="10000" auto-height value="{{form.text}}" bindinput="input" placeholder="{{item.type === 'FILL' ? '每行填写一个空' : '输入你的作答'}}" />
+    <view class="hint">{{message}}</view>
+    <button class="primary" disabled="{{busy || !dirty}}" loading="{{busy}}" bindtap="save">保存本题</button>
+  </view>
+  <view class="actions">
+    <button class="quiet" disabled="{{busy || !index}}" data-step="-1" bindtap="step">上一题</button>
+    <button class="quiet" disabled="{{busy || index + 1 >= count}}" data-step="1" bindtap="step">下一题</button>
+  </view>
+  <view class="hint">逐题保存后即可返回，在试卷详情中打开原练习查看作答。</view>
+</block>

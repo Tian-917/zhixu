@@ -1,3 +1,3 @@
-<view class="hero"><view class="kicker">刷题</view><view class="title">随时接着练</view></view>
-<view class="panel">从一份复习卷开始<view class="hint">练习和错题回顾功能尚未开放。</view>
+<view class="hero"><view class="kicker">刷题</view><view class="title">从一份复习卷开始</view></view>
+<view class="panel">打开可练习的试卷，开始顺序练习。<view class="hint">在试卷详情中查看已保存的作答。</view>
 <navigator class="quiet" open-type="switchTab" url="/pages/bank/index">去题库</navigator></view>

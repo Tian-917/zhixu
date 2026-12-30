@@ -2777,7 +2777,7 @@ paths:
         - $ref: "#/components/parameters/CourseId"
         - name: status
           in: query
-          description: 按试卷状态筛选。
+          description: DRAFT 含有待发布改版的试卷，ACTIVE 含所有有可练版本的试卷，两者均排除归档。
           schema:
             type: string
             enum:
@@ -2956,6 +2956,51 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 试卷
+      summary: 小程序归档或恢复试卷
+      operationId: updatePaperFromMiniapp
+      description: 归档试卷停止新练习，正在进行的练习可交卷。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaperPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paper"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
     delete:
       tags:
         - 试卷
@@ -3092,7 +3137,7 @@ paths:
         - 试卷
       summary: 保存草稿和题目顺序
       operationId: savePaperDraft
-      description: If-Match 使用试卷当前 revision。若只有已发布版本，创建新草稿；保存草稿同时递增试卷 revision，返回试卷 ETag。
+      description: If-Match 使用试卷当前 revision。若只有已发布版本，创建新草稿；保存草稿同时递增试卷 revision，返回试卷 ETag。按数组顺序从 1 编号，显式 position 必须与数组位置一致。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -3107,6 +3152,7 @@ paths:
               instructions: null
               questions:
                 - type: SINGLE
+                  position: 1
                   stem: 函数 x² 的导数是什么？
                   maxScore: 2
                   options:
@@ -3184,6 +3230,8 @@ paths:
           $ref: "#/components/responses/Gone"
         "412":
           $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
         "429":
@@ -3322,7 +3370,7 @@ paths:
         - 练习与判分
       summary: 开始原卷练习或单题重练
       operationId: startPractice
-      description: 原卷按当前发布版本创建。错题重练固定到原题版本，建立独立练习。已归档课程或试卷返回 409。
+      description: 第 14 步实现 ORDERED。原卷按当前发布版本创建。错题重练固定到原题版本，建立独立练习。已归档课程或试卷返回 409。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -5042,6 +5090,7 @@ components:
         - $ref: "#/components/schemas/FillValue"
         - $ref: "#/components/schemas/FreeTextValue"
     QuestionInput:
+      description: 选择题有 2 至 30 个键唯一的选项，答案为本题键的非空子集，单选仅一项。其他题型传空选项。无答案需自评。
       type: object
       additionalProperties: false
       required:
@@ -5050,6 +5099,10 @@ components:
         - maxScore
         - options
       properties:
+        position:
+          type: integer
+          minimum: 1
+          maximum: 500
         type:
           $ref: "#/components/schemas/QuestionType"
         stem:
@@ -5528,6 +5581,9 @@ components:
         - answer
         - answerRevision
       properties:
+        selfReview:
+          type: boolean
+          description: 缺答案、未设自动规则或主观题需自评。
         id:
           $ref: "#/components/schemas/Id"
         position:

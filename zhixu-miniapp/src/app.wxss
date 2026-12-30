@@ -67,3 +67,15 @@ input { height: 50rpx; }
 .pair > view { min-width: 0; }
 .panel, .row { overflow-wrap: anywhere; }
 button[disabled] { opacity: .55; }
+
+.eyebrow { font-size: 26rpx; font-weight: 600; color: var(--accent); }
+.stem { margin: 14rpx 0 22rpx; font-weight: 600; white-space: pre-wrap; }
+.chip, .tag { display: inline-block; background: #e4eee7; color: var(--accent); border-radius: 18rpx; padding: 10rpx 20rpx; font-size: 26rpx; }
+.chip.selected { background: var(--accent); color: white; }
+.tag { background: #fcf0d3; color: #764510; }
+textarea { width: 100%; min-height: 80rpx; padding: 16rpx 20rpx; box-sizing: border-box; background: #f3f6f2; border-radius: 16rpx; }
+.option-row, .option-edit { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr); gap: 20rpx; margin: 20rpx 0; white-space: pre-wrap; }
+.option-edit { grid-template-columns: auto minmax(0, 1fr) auto; }
+.option-edit .link { min-width: 32rpx; text-align: center; }
+.letter { font-weight: 600; color: var(--accent); }
+.reference { margin-top: 24rpx; border-top: 2rpx solid #e4eee7; padding-top: 18rpx; font-size: 28rpx; color: var(--accent); white-space: pre-wrap; }

@@ -1,0 +1,178 @@
+package com.zhixu.practice;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import com.zhixu.common.web.PageQuery;
+import com.zhixu.course.AcademicSupport;
+import com.zhixu.course.CourseService;
+import com.zhixu.paper.PaperService;
+import com.zhixu.question.Question;
+import com.zhixu.question.QuestionStore;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static com.zhixu.common.UtcTime.*;
+import static com.zhixu.common.web.ApiError.*;
+import static com.zhixu.course.AcademicSupport.*;
+
+@Service
+@Transactional
+public class PracticeService {
+    enum Status { IN_PROGRESS, SUBMITTED }
+    record Practice(String id, String courseId, String paperId, String paperVersionId, String paperTitle,
+                    String mode, Status status, int currentPosition, int itemCount, int answeredCount,
+                    long revision, Instant updatedAt) implements Resource {}
+    // This projection deliberately has no reference answer, source, rule or explanation.
+    record Item(String id, int position, String type, String stem, BigDecimal maxScore, List<Question.Option> options,
+                boolean selfReview, JsonNode answer, long answerRevision) {}
+    record Detail(Practice practice, List<Item> items) {}
+    record Saved(String itemId, JsonNode answer, long answerRevision, long practiceRevision) {}
+
+    private static final String SELECT = """
+            SELECT p.*,v.title,
+              (SELECT COUNT(*) FROM practice_item i WHERE i.user_id=p.user_id AND i.practice_id=p.id) total,
+              (SELECT COUNT(*) FROM answer a WHERE a.user_id=p.user_id AND a.practice_id=p.id
+                AND a.payload IS NOT NULL) answered
+            FROM practice p JOIN paper_version v ON v.user_id=p.user_id AND v.paper_id=p.paper_id
+              AND v.id=p.paper_version_id WHERE p.user_id=?
+            """;
+    private final JdbcTemplate jdbc;
+    private final AcademicSupport support;
+    private final CourseService courses;
+    private final PaperService papers;
+    private final QuestionStore questions;
+    private final JsonMapper json;
+
+    PracticeService(JdbcTemplate jdbc, AcademicSupport support, CourseService courses, PaperService papers,
+                    QuestionStore questions, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.support = support;
+        this.courses = courses;
+        this.papers = papers;
+        this.questions = questions;
+        this.json = json;
+    }
+
+    private static Practice map(ResultSet r, int index) throws SQLException {
+        return new Practice(r.getString("id"), r.getString("course_id"), r.getString("paper_id"),
+                r.getString("paper_version_id"), r.getString("title"), r.getString("mode"),
+                Status.valueOf(r.getString("status")), r.getInt("current_position"), r.getInt("total"),
+                r.getInt("answered"), r.getLong("revision"), instant(r, "updated_at"));
+    }
+
+    public PageQuery.Page<Practice> list(long owner, String course, String paper, Status status, PageQuery page) {
+        var cursor = new Cursor(owner, "practices/" + course + "/" + paper + "/" + status);
+        var args = new ArrayList<Object>();
+        args.add(owner);
+        String sql = SELECT;
+        if (course != null) {
+            courses.get(owner, id(course));
+            sql += " AND p.course_id=?";
+            args.add(id(course));
+        }
+        if (paper != null) {
+            papers.get(owner, id(paper));
+            sql += " AND p.paper_id=?";
+            args.add(id(paper));
+        }
+        if (status != null) {
+            sql += " AND p.status=?";
+            args.add(status.name());
+        }
+        if (page.cursor() != null) {
+            var boundary = new ArrayList<>(args);
+            boundary.add(cursor.decode(page.cursor()));
+            var last = jdbc.query(sql + " AND p.id=?", PracticeService::map, boundary.toArray())
+                    .stream().findFirst().orElseThrow(INVALID_CURSOR::failure);
+            sql += " AND (p.updated_at,p.id)<(?,?)";
+            args.add(utc(last.updatedAt()));
+            args.add(id(last.id()));
+        }
+        args.add(page.fetchSize());
+        return page.page(jdbc.query(sql + " ORDER BY p.updated_at DESC,p.id DESC LIMIT ?", PracticeService::map,
+                args.toArray()), p -> cursor.encode(p.id()));
+    }
+
+    public Created<Practice> start(long owner, String key, JsonNode body) {
+        fields(body, "mode", "paperId");
+        if (!"ORDERED".equals(field(body, "mode", null, 16))) throw INVALID_CONTENT.failure();
+        long paper = id(field(body, "paperId", null, 19));
+        return support.create(owner, "startPractice", key, List.of("ORDERED", paper), () -> {
+            var p = papers.get(owner, paper);
+            papers.requireActive(owner, p);
+            if (p.currentVersionId() == null) throw STATE_CONFLICT.failure();
+            long version = id(p.currentVersionId());
+            long practice = support.insert("""
+                    INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,'ORDERED')
+                    """, owner, id(p.courseId()), paper, version);
+            if (jdbc.update("""
+                    INSERT INTO practice_item(user_id,practice_id,paper_id,paper_version_id,question_version_id,position)
+                    SELECT q.user_id,?,q.paper_id,q.paper_version_id,q.id,q.position FROM question_version q
+                    JOIN paper_version v ON v.user_id=q.user_id AND v.paper_id=q.paper_id AND v.id=q.paper_version_id
+                    WHERE q.user_id=? AND q.paper_id=? AND q.paper_version_id=? AND v.published_at IS NOT NULL
+                    """, practice, owner, paper, version) == 0) throw INVALID_CONTENT.failure();
+            return practice;
+        }, practice -> get(owner, practice));
+    }
+
+    private Practice get(long owner, long practice) {
+        return jdbc.query(SELECT + " AND p.id=?", PracticeService::map, owner, practice)
+                .stream().findFirst().orElseThrow(NOT_FOUND::failure);
+    }
+
+    public Detail detail(long owner, long practice) {
+        var p = get(owner, practice);
+        var byId = questions.load(owner, id(p.paperId()), id(p.paperVersionId())).stream()
+                .collect(Collectors.toMap(Question::id, Function.identity()));
+        var items = jdbc.query("""
+                SELECT i.*,a.payload,a.revision FROM practice_item i LEFT JOIN answer a
+                  ON a.user_id=i.user_id AND a.practice_id=i.practice_id AND a.practice_item_id=i.id
+                WHERE i.user_id=? AND i.practice_id=? ORDER BY i.position
+                """, (r, i) -> {
+            var q = byId.get(r.getString("question_version_id"));
+            var payload = r.getString("payload");
+            return new Item(r.getString("id"), r.getInt("position"), q.type(), q.stem(), q.maxScore(), q.options(),
+                    q.autoRule() == null, payload == null ? null : json.readTree(payload), r.getLong("revision"));
+        }, owner, practice);
+        return new Detail(p, items);
+    }
+
+    public Saved save(long owner, long practice, long item, JsonNode body) {
+        support.lock(owner);
+        var p = get(owner, practice);
+        if (p.status() != Status.IN_PROGRESS) throw STATE_CONFLICT.failure();
+        fields(body, "expectedRevision", "answer");
+        var expected = body.path("expectedRevision");
+        if (!expected.isIntegralNumber() || !expected.canConvertToLong() || expected.longValue() < 0
+                || expected.longValue() > 4294967295L || !body.has("answer")) throw VALIDATION_ERROR.failure();
+        var value = body.get("answer").isNull() ? null : body.get("answer");
+        record Previous(long question, JsonNode answer, long revision) {}
+        var old = jdbc.query("""
+                SELECT i.question_version_id,a.payload,a.revision FROM practice_item i LEFT JOIN answer a
+                  ON a.user_id=i.user_id AND a.practice_id=i.practice_id AND a.practice_item_id=i.id
+                WHERE i.user_id=? AND i.practice_id=? AND i.id=?
+                """, (r, i) -> new Previous(r.getLong(1), r.getString(2) == null ? null : json.readTree(r.getString(2)),
+                r.getLong(3)), owner, practice, item).stream().findFirst().orElseThrow(NOT_FOUND::failure);
+        if (old.revision() > 0 && Objects.equals(old.answer(), value) && expected.longValue() <= old.revision())
+            return new Saved(Long.toString(item), value, old.revision(), p.revision());
+        if (expected.longValue() != old.revision()) throw ANSWER_VERSION_CONFLICT.failure();
+        if (value != null) questions.forAnswer(owner, old.question()).validateAnswer(value);
+        jdbc.update("""
+                INSERT INTO answer(user_id,practice_id,practice_item_id,payload,revision) VALUES(?,?,?,?,1) AS incoming
+                ON DUPLICATE KEY UPDATE payload=incoming.payload,revision=answer.revision+1
+                """, owner, practice, item, value == null ? null : json.writeValueAsString(value));
+        jdbc.update("UPDATE practice SET revision=revision+1 WHERE user_id=? AND id=?", owner, practice);
+        return new Saved(Long.toString(item), value, old.revision() + 1, p.revision() + 1);
+    }
+}

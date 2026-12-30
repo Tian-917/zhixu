@@ -245,3 +245,24 @@
 
 - 尚待知序 AppID、微信私有配置、合法 HTTPS 域名及体验成员权限下的真实换码与真机交互。复查窄屏、跨日日期选择、后台返回刷新、弱网确认保存与多端修改。超大月历数据量待容量测试，单次冲突明细最多 100 条。
 - 旧匿名数据导入、真实复习卷选择及错题联动待后续步骤。当前保留来源考试 ID 和课程详情入口。下一步第 14 步「个人题库与手工录入」，实现手录、校验、预览和不可变版本。
+
+## 第 14 步 · 个人题库与手工录入 · 2026-12-30
+
+### 已完成与修改文件
+
+- 在独立仓库 `D:/ZhiXu/.local/知序` 继续第 13 步，开始时工作树干净，`1d157cd` 与 GitHub `Tian-917/zhixu` 一致。指定的 `zhixu-docs/` 缺失，按此前记录查阅桌面两份同名指南及本仓库进度。未改动外层校园一站的代码、未提交工作和远端。
+- [后端源码](../zhixu-server/src/main/java/com/zhixu/) 新增 paper/PaperController、PaperService，question/Question、QuestionStore，practice/PracticeController、PracticeService。修改 common/web/ApiError。沿用单体、会话归属、幂等键和 V2 表，V1–V3 无变更。支持按课程管理多卷、七种题型、参考答案与解析、复制、发布、历史查询、归档和恢复。发布固定版本，后续编辑创建独立草稿。
+- [小程序源码](../zhixu-miniapp/src/) 修改 app.json、app.wxss、api/academic.ts、pages/bank 和 pages/practice/index.wxml。新增 api/paper.ts、pages/paper、pages/paper-edit、pages/practice-session。提供题目与选项重排、分页预览、需自评提示、离开提醒及冲突保留输入。为验证历史绑定，提前接通顺序练习和逐题手动保存。
+- 修改 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)、[小程序测试](../zhixu-miniapp/tests/) 的 http.cjs、package.test.cjs，新增 paper.test.cjs 和 paper-http.cjs。更新 [OpenAPI](openapi.yaml)、[数据与并发规则](model.md#第-14-步--手工试卷与顺序练习)、[页面](pages.md)、[正常与异常复验](miniapp.md#第-14-步--个人题库与手工录入复验) 及本进度。
+
+### 测试与回归证据
+
+- 系统 Maven 离线镜像缺少父 POM，使用项目自带 Wrapper。修正初次 TypeScript 类型推断、OpenAPI 示例缩进和单测微信环境初始化后，执行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13414 -HttpPort 18414`。最终客户端 28、Java 单元及 MVC 20、集成 22、解析样卷 15，共 85 项通过，零跳过。两套空库 V1–V3 迁移成功，回滚探针 0 行，单 JAR 健康 UP。依赖锁、生产配置拒绝、严格 TypeScript、OpenAPI 校验通过，57 条路径、91 个操作、76 个原型操作、54 个不同示例。
+- `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 编译 20 份 WXML/WXS 和 7 份 WXSS。脱敏检查结果在本机 `.local/step14-verified.log`、`.local/mini-compiler/` 和 `zhixu-server/target/{surefire-reports,failsafe-reports}/`。临时库、日志和构建产物未提交。
+- 正常案例通过编译后的小程序页面事件和请求层访问真实回环 HTTP、Spring Boot 和隔离 MySQL。录入单选、多选和无答案简答，重排后预览 3 分，保存发布 V1，作答 2 题。再改题和选项顺序，发布 V2。正确项「4」由 A 移到 B，选项键不变，V1 详情和原练习完整响应与改版前一致。另用隔离库预置提交和成绩，验证改题干、答案、分值及发布新版后，历史提交、作答和原得分保持不变。
+- 异常案例覆盖双端改稿，过期写入返回 412 并保留输入。并发保存恰有一份成功，同键并发发布只产生一个版本。覆盖空题干、重复键、答案越界、负分、非法题序、空卷发布、七题型、无答案单选实际保存、归档、复制和跨账号读写。练习响应无参考答案及解析。既有登录续期、上传封装、学期课程、单双周课表、首页缓存、待办重复与撤销、考试月历与冲突、解析样卷回归通过。
+
+### 待实测、阻塞与下一步
+
+- 微信 API 使用测试适配器，换码使用测试替身。真实换码和真机交互仍需知序 AppID、服务端微信私有配置、合法 HTTPS 域名与体验成员权限。待复验窄屏编辑、长卷与弱网、多端冲突、离开提醒和实际请求头。预览分批渲染，整卷读写的容量上限仍待压力测试。
+- 第 15 步实现文本导入和人工校对，复用题目校验、稳定选项键与版本发布逻辑。第 18 步补齐自动暂存、题位恢复、答题卡、随机与按题型练习。第 19 步实现交卷、判分及自评给分。本步的历史成绩测试使用预置数据，未执行正式交卷判分流程。

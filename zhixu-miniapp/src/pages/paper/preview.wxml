@@ -1,0 +1,19 @@
+<template name="preview">
+  <view class="panel" wx:for="{{rows}}" wx:key="position">
+    <view class="bar">
+      <text class="eyebrow">{{item.position}}　{{item.label}} · {{item.maxScore}} 分</text>
+      <text class="tag" wx:if="{{item.selfReview}}">需自评</text>
+    </view>
+    <view class="stem">{{item.stem}}</view>
+    <view class="option-row" wx:for="{{item.choices}}" wx:for-item="choice" wx:key="key">
+      <text class="letter">{{choice.letter}}</text><text>{{choice.body}}</text>
+    </view>
+    <view class="reference">参考答案　{{item.answer}}</view>
+    <view class="hint" wx:if="{{item.explanation}}">解析　{{item.explanation}}</view>
+  </view>
+  <view class="actions" wx:if="{{parts > 1}}">
+    <button class="quiet" disabled="{{part === 0}}" bindtap="turn" data-step="-1">上一页</button>
+    <text>{{part + 1}} / {{parts}}</text>
+    <button class="quiet" disabled="{{part + 1 >= parts}}" bindtap="turn" data-step="1">下一页</button>
+  </view>
+</template>

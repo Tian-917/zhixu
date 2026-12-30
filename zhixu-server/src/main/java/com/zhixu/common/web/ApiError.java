@@ -2,12 +2,15 @@ package com.zhixu.common.web;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 public enum ApiError {
     VALIDATION_ERROR(400, "请检查请求参数"),
     INVALID_CURSOR(400, "分页游标无效，请从第一页刷新"),
     UNAUTHENTICATED(401, "请重新登录"),
     NO_CURRENT_SEMESTER(404, "请先设置当前学期"),
     STATE_CONFLICT(409, "已归档，请先恢复学期或课程"),
+    ANSWER_VERSION_CONFLICT(409, "该题已有较新的答案，请先同步"),
     EXAM_OVERLAP(409, "考试时间重叠，请核对后再保存"),
     SCHEDULE_IN_USE(409, "已有排课使用这些周次或节次，请先调整排课"),
     OUTSIDE_TEACHING_WEEKS(422, "所选日期不在本学期教学周内"),
@@ -36,6 +39,7 @@ public enum ApiError {
         this.message = message;
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Detail(String field, String reason, String resourceId) {}
 
     public Failure failure() {
