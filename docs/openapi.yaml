@@ -2124,6 +2124,12 @@ paths:
         - 文件与导入
       summary: 上传私有文件并排队
       operationId: uploadFile
+      description: |
+        仅本人活动课程。单份 5 MiB，PDF 最多 30 页，DOCX 解压最多 20 MiB。
+        每人一份在途，滚动 24 小时最多 20 份登记。按人、操作及请求键去重。
+        FILE_TYPE 表示后缀或内容类型不符，FILE_TOO_LARGE 表示文件超限，
+        ENCRYPTED_FILE、INVALID_FILE、STRUCTURE_LIMIT 分别表示加密、损坏、结构超限。
+        已接受表示校验完成并排队，尚未生成校对稿。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -2134,7 +2140,7 @@ paths:
               $ref: "#/components/schemas/FileUpload"
             encoding:
               file:
-                contentType: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                contentType: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/octet-stream
       responses:
         "200":
           description: 重放同一操作的已有结果。
@@ -2210,6 +2216,50 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
+  /files/current:
+    get:
+      tags:
+        - 文件与导入
+      operationId: currentFile
+      summary: 恢复本人未过期的原件与任务
+      responses:
+        "200":
+          description: 本人当前可用的原件和任务。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileAccepted"
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+  /files/upload:
+    delete:
+      tags:
+        - 文件与导入
+      operationId: cancelUpload
+      summary: 按本人上传请求键取消，包括尚未收到上传响应时
+      description: 保留取消记录 24 小时。迟到的上传不再入队，已接收的原件按删除流程清理。
+      parameters:
+        - $ref: "#/components/parameters/RequestKey"
+      responses:
+        "204":
+          $ref: "#/components/responses/NoContent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/Unexpected"
   /files/{id}:
     get:
       tags:
@@ -2234,6 +2284,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
         "429":
@@ -2245,7 +2297,7 @@ paths:
         - 文件与导入
       summary: 清理原文件和未确认导入
       operationId: deleteFile
-      description: 终止活动任务，删除待校对稿和原文件。已确认试卷仍可使用。
+      description: 终止活动任务，清除待校对内容，立即撤销原件访问并登记物理清理。已确认试卷仍可使用。
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -2293,12 +2345,16 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+        "503":
+          $ref: "#/components/responses/StorageUnavailable"
   /parse-jobs:
     get:
       tags:
@@ -4421,6 +4477,15 @@ components:
             code: VERSION_REQUIRED
             message: 请先读取当前版本。
             requestId: fe142fa9-4dfe-4655-8a00-98290c9f4d9e
+    StorageUnavailable:
+      description: 私有存储或隔离校验进程不可用，错误码 STORAGE_UNAVAILABLE。
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     TooManyRequests:
       description: 超出速率或排队上限。
       headers:
@@ -4872,6 +4937,11 @@ components:
       properties:
         courseId:
           $ref: "#/components/schemas/Id"
+        originalName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 微信聊天所选名称，临时路径可能无后缀。未提供时使用 multipart 文件名。禁用目录分隔符、控制字符。
         file:
           type: string
           format: binary

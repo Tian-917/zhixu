@@ -7,6 +7,7 @@
     <navigator class="quiet" url="/pages/course/index">去建课或设置学期</navigator>
   </view>
   <navigator class="quiet" url="/pages/paper-import/index">文本导入 · 继续校对</navigator>
+  <navigator class="quiet" url="/pages/files/index">上传 PDF 或 DOCX · 管理原件</navigator>
   <view class="pair panel">
     <picker range="{{names}}" value="{{course}}" data-field="course" bindchange="pick"><view class="choice">{{names[course]}} ▾</view></picker>
     <picker range="{{filters}}" value="{{filter}}" data-field="filter" bindchange="pick"><view class="choice">{{filters[filter]}} ▾</view></picker>

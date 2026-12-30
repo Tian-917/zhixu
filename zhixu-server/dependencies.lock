@@ -1,4 +1,7 @@
 com.zhixu:zhixu-server:jar:0.1.0-SNAPSHOT
++- org.apache.pdfbox:pdfbox:jar:3.0.7:compile
+|  +- org.apache.pdfbox:pdfbox-io:jar:3.0.7:compile
+|  \- org.apache.pdfbox:fontbox:jar:3.0.7:compile
 +- org.springframework.boot:spring-boot-starter-webmvc:jar:4.2.0:compile
 |  +- org.springframework.boot:spring-boot-starter:jar:4.2.0:compile
 |  |  +- org.springframework.boot:spring-boot-starter-logging:jar:4.2.0:compile

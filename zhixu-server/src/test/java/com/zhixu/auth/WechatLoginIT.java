@@ -38,7 +38,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Import(WechatStub.class)
 @ActiveProfiles("test")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "server.address=127.0.0.1", "zhixu.files.root=target/upload-it"})
 @ExtendWith(OutputCaptureExtension.class)
 class WechatLoginIT {
     @Autowired WechatStub stub;
@@ -52,7 +53,7 @@ class WechatLoginIT {
         stub.now = null;
         jdbc.update("UPDATE paper SET current_version_id=NULL WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                 stub.app, stub.app + "-other");
-        for (String table : List.of("idempotency_record", "import_draft", "todo", "todo_series", "exam", "schedule",
+        for (String table : List.of("idempotency_record", "import_draft", "parse_job", "stored_file", "todo", "todo_series", "exam", "schedule",
                 "grade", "submission", "answer", "practice_item", "practice", "question_option", "question_version", "paper_version",
                 "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
@@ -143,6 +144,165 @@ class WechatLoginIT {
         var response = get("/exams/next", token);
         assertEquals(200, response.statusCode(), response.body());
         return json.readTree(response.body());
+    }
+
+    @Autowired com.zhixu.file.FileCleanup files;
+    @Autowired com.zhixu.file.PrivateStorage storage;
+
+    private HttpResponse<String> upload(String token, String course, String name, byte[] data, String key)
+            throws Exception {
+        String boundary = "zhixu-upload-boundary";
+        var form = new java.io.ByteArrayOutputStream();
+        form.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"courseId\"\r\n\r\n" + course
+                + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name
+                + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        form.write(data);
+        form.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/files"))
+                .timeout(Duration.ofSeconds(20)).header("Idempotency-Key", key)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary);
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        return http.send(builder.POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private byte[] sample(String name) throws Exception {
+        return java.nio.file.Files.readAllBytes(java.nio.file.Path.of("../experiments/exam-parser/samples", name));
+    }
+
+    @Test
+    void privateUploadOwnershipReplayAndDeletion(CapturedOutput output) throws Exception {
+        var a = token("files-a");
+        var b = token("files-b");
+        var course = examCourse(a);
+        var data = sample("standard.pdf");
+        var key = "private-file-owner-01";
+        error(upload(null, course, "standard.pdf", data, key), 401, "UNAUTHENTICATED");
+        error(upload(b, course, "standard.pdf", data, key), 404, "NOT_FOUND");
+        var first = upload(a, course, "standard.pdf", data, key);
+        assertEquals(202, first.statusCode(), first.body());
+        var accepted = json.readTree(first.body());
+        var id = accepted.at("/file/id").asString();
+        String path = "/files/" + id;
+        assertEquals("READY", accepted.at("/file/status").asString());
+        assertEquals("QUEUED", accepted.at("/job/status").asString());
+        assertEquals(accepted, json.readTree(get("/files/current", a).body()));
+        assertEquals(204, get("/files/current", b).statusCode());
+        assertEquals(200, upload(a, course, "standard.pdf", data, key).statusCode());
+        error(upload(a, course, "standard.pdf", sample("scan.pdf"), key), 409, "IDEMPOTENCY_CONFLICT");
+        error(upload(a, course, "second.pdf", data, key + "2"), 429, "UPLOAD_QUOTA");
+        error(get(path, b), 404, "NOT_FOUND");
+        error(get(path + "/content", b), 404, "NOT_FOUND");
+        error(get(path + "/content", null), 401, "UNAUTHENTICATED");
+        error(request("DELETE", path, b, null, null), 404, "NOT_FOUND");
+        var raw = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1"
+                        + path + "/content")).header("Authorization", "Bearer " + a).build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, raw.statusCode());
+        assertTrue(MessageDigest.isEqual(data, raw.body()));
+        assertEquals("private, no-store", raw.headers().firstValue("Cache-Control").orElseThrow());
+        var object = jdbc.queryForObject("SELECT object_key FROM stored_file WHERE id=?", String.class, id);
+        assertFalse(first.body().contains(object));
+        assertEquals(204, request("DELETE", path, a, null, null).statusCode());
+        assertEquals(204, request("DELETE", path, a, null, null).statusCode());
+        assertThrows(java.io.IOException.class, () -> storage.open(java.util.UUID.fromString(object)));
+        error(get(path + "/content", a), 410, "RESOURCE_GONE");
+        error(upload(a, course, "standard.pdf", data, key), 410, "RESOURCE_GONE");
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM parse_job WHERE file_id=?", String.class, id));
+        assertFalse(output.getAll().contains("standard.pdf"));
+        assertFalse(output.getAll().contains("%PDF-"));
+    }
+
+    @Test
+    void concurrentFilesShareOneSlotAndDailyWindow() throws Exception {
+        var a = token("quota");
+        var course = examCourse(a);
+        var data = sample("standard.pdf");
+        var pool = Executors.newFixedThreadPool(2);
+        var barrier = new CyclicBarrier(2);
+        var results = new ArrayList<Future<HttpResponse<String>>>();
+        try {
+            for (var key : List.of("quota-concurrent-1", "quota-concurrent-2")) {
+                results.add(pool.submit(() -> {
+                    barrier.await(5, TimeUnit.SECONDS);
+                    return upload(a, course, "file.pdf", data, key);
+                }));
+            }
+            var statuses = new HashSet<Integer>();
+            for (var result : results) statuses.add(result.get(25, TimeUnit.SECONDS).statusCode());
+            assertEquals(java.util.Set.of(202, 429), statuses);
+        } finally {
+            pool.shutdownNow();
+        }
+        var id = json.readTree(get("/files/current", a).body()).at("/file/id").asString();
+        assertEquals(204, request("DELETE", "/files/" + id, a, null, null).statusCode());
+        for (int i = 0; i < 19; i++) {
+            jdbc.update("""
+                    INSERT INTO stored_file(user_id,object_key,original_name,media_type,expires_at,status)
+                    SELECT user_id,UUID(),'removed','PDF',UTC_TIMESTAMP(6),'PURGED' FROM stored_file WHERE id=?
+                    """, id);
+        }
+        error(upload(a, course, "file.pdf", data, "quota-daily-limit"), 429, "UPLOAD_QUOTA");
+        jdbc.update("UPDATE stored_file SET created_at=UTC_TIMESTAMP(6)-INTERVAL 25 HOUR WHERE id=?", id);
+        var next = upload(a, course, "file.pdf", data, "quota-daily-limit");
+        assertEquals(202, next.statusCode());
+        assertEquals(204, request("DELETE", "/files/" + json.readTree(next.body()).at("/file/id").asString(),
+                a, null, null).statusCode());
+    }
+
+    @Test
+    void rejectsBadFilesAndCompensatesWithoutLogging(CapturedOutput output) throws Exception {
+        var a = token("files-invalid");
+        var course = examCourse(a);
+        String key = "private-reject-test-";
+        var bad = "%PDF-1.7 private-body-marker".getBytes(StandardCharsets.UTF_8);
+        error(upload(a, course, "marker.pdf", bad, key + 1), 422, "INVALID_FILE");
+        error(upload(a, course, "fake.pdf", sample("standard.docx"), key + 2), 415, "FILE_TYPE");
+        error(upload(a, course, "bad.doc", bad, key + 3), 415, "FILE_TYPE");
+        error(upload(a, course, "empty.pdf", new byte[0], key + 4), 422, "INVALID_FILE");
+        error(upload(a, course, "big.pdf", new byte[(5 << 20) + 1], key + 5), 413, "FILE_TOO_LARGE");
+        var encrypted = sample("standard.docx");
+        encrypted[6] |= 1;
+        error(upload(a, course, "locked.docx", encrypted, key + 6), 422, "ENCRYPTED_FILE");
+        assertEquals(3, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM stored_file f JOIN app_user u ON u.id=f.user_id WHERE appid=?
+                AND f.status='PURGED' AND purge_attempts=1 AND purged_at IS NOT NULL
+                """, Integer.class, stub.app));
+        assertEquals(0, count("SELECT COUNT(*) FROM parse_job j JOIN app_user u ON u.id=j.user_id WHERE appid=?"));
+        assertFalse(output.getAll().contains("private-body-marker"));
+    }
+
+    @Test
+    void reclaimsExpiredAndInterruptedFilesAndRetriesFailedDelete() throws Exception {
+        var a = token("files-expiry");
+        var course = examCourse(a);
+        var response = upload(a, course, "standard.docx", sample("standard.docx"), "private-docx-expiry");
+        assertEquals(202, response.statusCode(), response.body());
+        var id = json.readTree(response.body()).at("/file/id").asString();
+        jdbc.update("UPDATE stored_file SET expires_at=UTC_TIMESTAMP(6) WHERE id=?", id);
+        error(get("/files/" + id, a), 410, "RESOURCE_GONE");
+        files.sweep();
+        assertEquals("EXPIRED", jdbc.queryForObject("SELECT purge_reason FROM stored_file WHERE id=?", String.class, id));
+        var key = java.util.UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO stored_file(user_id,object_key,original_name,media_type,expires_at)
+                SELECT user_id,?,'interrupted.pdf','PDF',UTC_TIMESTAMP(6) FROM stored_file WHERE id=?
+                """, key.toString(), id);
+        var object = java.nio.file.Path.of("target/upload-it", key.toString());
+        java.nio.file.Files.createDirectory(object);
+        var blocker = java.nio.file.Files.createFile(object.resolve("block-delete"));
+        files.sweep();
+        assertEquals("PURGE_PENDING", jdbc.queryForObject("""
+                SELECT status FROM stored_file WHERE object_key=? AND purge_reason='INTERRUPTED'
+                AND purge_attempts=1 AND retry_at IS NOT NULL
+                """, String.class, key.toString()));
+        java.nio.file.Files.delete(blocker);
+        jdbc.update("UPDATE stored_file SET retry_at=UTC_TIMESTAMP(6) WHERE object_key=?", key.toString());
+        files.sweep();
+        assertFalse(java.nio.file.Files.exists(object));
+        assertEquals("PURGED", jdbc.queryForObject("""
+                SELECT status FROM stored_file WHERE object_key=? AND purge_attempts=2
+                """, String.class, key.toString()));
     }
 
     private String examCourse(String token) throws Exception {

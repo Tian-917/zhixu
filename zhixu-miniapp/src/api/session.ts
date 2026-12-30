@@ -57,6 +57,7 @@ export class Session {
       if (this.state.user?.id !== owner) throw new ApiError('changed')
     }
     return {
+      check,
       get: <T>(key: string) => {
         check()
         return this.cache.get(key) as T | undefined

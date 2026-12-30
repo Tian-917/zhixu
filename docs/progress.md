@@ -287,3 +287,25 @@
 
 - 微信 API 与换码使用测试替身，未完成微信真实登录、模拟器及真机验收。待知序 AppID、服务端私有配置、合法 HTTPS 域名和体验成员就绪后，复验大段粘贴、长卷渲染、弱网确认、离开提醒和跨设备校对。容量上限仍待实测。
 - 当前按逐行模板识别，复杂排版及无法可靠定位的内容需对照原文人工修正。草稿可校对 24 小时，确认或删除即清除原文和候选，拆分保留原片段范围。下一步第 16 步「私有文件上传与清理」。PDF、DOCX 的解析任务留到第 17 步复用校对流程。
+
+## 第 16 步 · 私有文件上传与清理 · 2026-12-31
+
+### 已完成与修改文件
+
+- 在知序独立仓库 `D:/ZhiXu/.local/知序` 续开发，起点为与 GitHub main 一致的 `7e7bd75`，工作树干净。仓库缺少指定的 `zhixu-docs/`，按前序记录查阅桌面两份同名指南和本库进度。未修改外层校园一站工程及其 Git 配置。
+- [后端文件包](../zhixu-server/src/main/java/com/zhixu/file/) 新增 PrivateStorage、LocalPrivateStorage、FileController、FileService、FileCleanup、DocumentCheck 和 DocxCheck。更新 ZhixuApplication、common/web 下 ApiError 与 ApiExceptionHandler、application.yml、pom.xml、dependencies.lock 和根目录 .gitignore，追加 [Flyway V4](../zhixu-server/src/main/resources/db/migration/V4__private_upload.sql)。沿用 V2 文件、任务、幂等表和现有会话。先登记随机对象，流式写入私有目录，用限时限堆子进程检查 PDF 与 DOCX，校验后原子入队。仅本人可读、可删，取消和失败先撤销可见性，再幂等删除并记录原因和重试时间。
+- [小程序](../zhixu-miniapp/src/) 新增 pages/files，修改 app.json、api/http.ts、api/session.ts 及 bank、course、about 的 WXML。复用 FileAccepted 与会话上传封装，接入隐私授权、微信聊天选文件、上传进度、手动重试、取消、恢复状态和删除确认。拒绝授权可继续手录或文本导入。
+- [前端测试](../zhixu-miniapp/tests/) 新增 files.test.cjs 和 files-http.cjs，更新 http.cjs 与 package.test.cjs。新增 [DocumentCheckTest](../zhixu-server/src/test/java/com/zhixu/file/DocumentCheckTest.java)，扩展 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)。同步 [OpenAPI](openapi.yaml)、[页面](pages.md)、[模型及清理查询](model.md#第-16-步--私有原件与删除补偿)、[平台核对与复现步骤](miniapp.md#第-16-步--私有文件上传与清理复验) 和本文件。
+- 首轮参数沿用指南的 5 MiB、PDF 30 页、DOCX 解压 20 MiB、每人 1 份在途和原件就绪后 24 小时过期。另设滚动 24 小时最多登记 20 份、校验并发 1、子进程堆 80 MiB 和 12 秒超时，待容量实测调整。未完成上传 5 分钟后回收，每分钟扫描到期原件及失败重试，每 5 分钟检查超过一小时的容器接收残件。
+
+### 测试与回归证据
+
+- 2026-12-30 在仓库根目录运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13416 -HttpPort 18416`。解决沙箱临时目录清理权限和非 Web 测试加载上传配置的问题后，最终小程序 33、Java 单元及 MVC 30、集成 27、既有解析样卷 15，共 105 项通过，零跳过。两套空库 V1–V4 迁移成功，回滚探针 0 行，单 JAR 健康 UP。登录、会话隔离、学期课表、待办、考试、手录、练习历史、文本校对与确认回归通过。
+- 严格 TypeScript、依赖锁、生产配置检查通过。`node scripts/contract/validate.mjs` 验证 59 条路径、94 个操作、82 个原型操作和 54 个不同示例。`pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 编译 24 份 WXML/WXS 及 7 份 WXSS。直接使用打包 JAR 检查两种合成样卷，均返回校验成功码 40。证据保留在本机 `.local/step16-final.log`、`.local/mini-compiler/` 及 Maven 测试报告，未提交构建产物。
+- 正常案例通过编译后页面、微信 API 测试适配器、真实回环 HTTP 及隔离 MySQL 验证。上传合成 DOCX，重进仍显示同一任务，删除后本人读取 410。另验 PDF 本人下载内容一致、匿名 401、另一账号读删 404，同键重放不重复入队。异常案例将 DOCX 作为 PDF 上传，返回 415 FILE_TYPE，无新增任务，原件回收。
+- 覆盖超大、空、加密、损坏、页数及解压超限、路径穿越、XML 实体、并发抢占、滚动配额、先取消后上传、响应丢失后取消、迟到回调、过期拒读、临时残件及模拟物理删除失败。首次失败保留 PURGE_PENDING，恢复后第二次清理成功。最终测试目录无原件和接收残件，日志扫描未发现样卷文件名、正文标记或 PDF 签名。
+
+### 待实测、阻塞与下一步
+
+- 微信选文件、上传、中止、网络和隐私相关六份官方文档已核对。当前项目为 `touristappid`，构建未提供服务域名，未检测到可用于验收的真机。微信换码使用测试替身。知序 AppID、服务端私有配置、体验成员、隐私声明、类目和 HTTPS 合法域名就绪后，按复验清单验证 iOS 与 Android 的真实授权、拒绝、弱网与双账号。
+- 本地私有存储仅在 dev/test 的 Servlet 环境启用，生产未接入私有存储时上传返回 503。待验证生产桶禁公共访问、Windows 目录权限、受限进程与磁盘容量。特殊 OOXML 格式可能需重新导出。当前完成至校验和排队，第 17 步实现 PDF、DOCX 任务领取、租约、超时重试、解析草稿、人工校对及确认后原件清理。

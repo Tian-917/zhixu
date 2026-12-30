@@ -69,7 +69,7 @@ erDiagram
 | `exam` | `course_id`、`review_paper_id`、`title`、`starts_at`、`ends_at`、可空 `location`、`seat`、`note`、`cancelled_at` 及修订 | 新建必有课程，存量未关联考试可空。复习卷必须同用户同课程，绑定稳定试卷 ID。时间区间为左闭右开 |
 | `todo_series` | 周重复模板，含 `title`、`note`、`priority`、可空课程或复习目标、`first_due_local`、可空 `last_day`、`disabled_at` 及修订 | 每周按上海时间的星期和钟面时间生成。系列拆分保留已完成实例 |
 | `todo` | 待办或模板快照，含标题、备注、优先级、可空课程、`paper_id` 或 `wrong_item_id`、`due_at`、`completed_at`、`removed_at` 及修订。重复实例含 `series_id`、`occurrence_at` | `(user_id, series_id, occurrence_at)` 唯一。改截止时间保留原实例键；删除实例保留标记，避免重新生成 |
-| `stored_file` | 随机私有 `object_key`、`original_name`、`media_type`、可空 `size_bytes`、`status`、`expires_at`、创建时间 | 对象键唯一。状态为 UPLOADING、READY、PURGE_PENDING、PURGED；按状态和到期时间清理对象 |
+| `stored_file` | 随机私有 `object_key`、`original_name`、`media_type`、可空 `size_bytes`、`status`、`expires_at`、创建时间、`purge_reason`、`purge_attempts`、`retry_at`、`purged_at` | 对象键唯一。状态为 UPLOADING、READY、PURGE_PENDING、PURGED；按状态和到期时间清理对象 |
 | `parse_job` | `file_id`、`course_id`、`status`、`attempt`、`available_at`、可空 `lease_token`、`lease_until`、`failure_code`、`progress_percent`、审计时间 | 每文件一条任务，重试复用。状态为 QUEUED、RUNNING、REVIEW、CONFIRMED、FAILED、CANCELLED。只允许 RUNNING 带租约 |
 | `import_draft` | `course_id`、`source_type`、可空 `parse_job_id`、`paper_id`、`title`、`source_excerpt`、`candidates`、`status`、`expires_at`、审计及修订 | 文本直接创建；文件任务最多生成一份草稿。候选包含题目、答案、校对状态、歧义信息及来源。确认结果绑定唯一同课程试卷 |
 | `paper` | `course_id`、列表 `title`、可空 `current_version_id`、`archived_at`、审计及修订 | 列表状态 DRAFT、ACTIVE、ARCHIVED 由发布指针和归档时间导出 |
@@ -168,7 +168,7 @@ erDiagram
 
 ## 复验
 
-V1 已在第 06 步执行，保留原脚本和校验和。空库由 Flyway 依次应用 [V1 探针](../zhixu-server/src/main/resources/db/migration/V1__bootstrap_probe.sql) 与 [V2 业务基线](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)，再应用 V3 学期归档。部署迁移从此仅追加版本。旧校园一站的微服务数据库拥有各自版本历史，导入走明确的转换与业务契约。
+V1 已在第 06 步执行，保留原脚本和校验和。空库由 Flyway 依次应用 [V1 探针](../zhixu-server/src/main/resources/db/migration/V1__bootstrap_probe.sql) 与 [V2 业务基线](../zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql)，再应用 V3 学期归档及 V4 私有文件清理。部署迁移从此仅追加版本。旧校园一站的微服务数据库拥有各自版本历史，导入走明确的转换与业务契约。
 
 使用 [Windows 隔离冒烟脚本](../scripts/smoke-windows.ps1) 或 [Linux 隔离库说明](setup.md#linux-构建及开发库复验) 验证。Windows 示例中的路径和端口选本机的 ASCII 临时目录和空闲端口。
 
@@ -202,3 +202,30 @@ npx --yes @redocly/cli@2.99.0 lint --extends=minimal docs/openapi.yaml
 - 解析器只接收字符串。原文行号从 1 开始，两端均包含。题目与卷尾答案分别记录分节、原题号和行范围。题号从 1 连续递增，分节允许重号。跨节缺标题、同节重号、数量不一致或无法定位时保留原文，禁止顺序补位。拆分沿用原段范围，合并取覆盖范围，两者均重置答案并要求复核。
 - 保存使用强 ETag 和 If-Match，候选数组整体替换。无法识别的片段允许 question 为 null。READY 要求结构有效且无待处理原因，EXCLUDED 不入卷，存在 REVIEW 或没有保留题时拒绝确认。保留题按数组顺序连续编号，题目来源写入 source_location，附原答案行 firstAnswerLine 和 lastAnswerLine。
 - 确认在同一事务中按本人、草稿顺序加锁。首次确认校验修订、学期课程和题目，创建试卷并发布首版，绑定 paper_id 并清除原文和候选。重试先返回已绑定试卷及 version_no=1 的版本 ID，后续改版不改变此回执。跨账号统一 404，过期或已删除为 410，确认后修改或删除为 409。
+
+## 第 16 步 · 私有原件与删除补偿
+
+[增量迁移 V4](../zhixu-server/src/main/resources/db/migration/V4__private_upload.sql) 只扩展 `stored_file`。服务端从会话取所有者。课程归属、学期与课程是否归档在登记和入队前各检查一次。客户端只拿到元数据和任务编号。本人读取原件使用鉴权接口，固定附件名、禁止嗅探，响应设为 `private, no-store`。匿名访问返回 401，其他账号读、删返回 404，本人访问过期或删除的对象返回 410。
+
+| 阶段 | 持久化与故障恢复 |
+| --- | --- |
+| 接收 | Servlet 延迟处理 multipart，单文件 5 MiB，整包 6 MiB。开发、测试使用私有目录下的 incoming 接收临时部分，请求结束由容器回收。每 5 分钟补扫超过一小时的 Tomcat 临时文件，忽略符号链接。 |
+| 登记 | 用户行锁序列化并发请求。以用户、操作和请求键去重 24 小时，比较课程、内容摘要和文件名。同键同内容重放返回现有结果，异内容 409。在途最多 1 份，滚动 24 小时最多登记 20 份，含校验拒绝，不计服务繁忙的限流回收。 |
+| 写入 | 先提交 UPLOADING 和随机 UUID，再持文件行锁流式写入并复核字节数。5 分钟未完成可回收。校验期间不持数据库锁。只允许 1 个校验进程，堆上限 80 MiB，12 秒超时。子进程不继承业务凭据，丢弃输出，仅接收固定退出码。 |
+| 就绪 | 校验通过后按 UPLOADING 和有效期条件更新 READY，同事务生成唯一 QUEUED 任务。原件从就绪起 24 小时失效，读取同步检查到期时间。第 17 步实现领取、解析、校对与确认后清理。 |
+| 取消 | 客户端中止 UploadTask 后调用 `DELETE /files/upload`，携带上传时的幂等键。取消先到则保留 24 小时取消记录，拒绝迟到上传。上传先到则按本人键定位原件并执行删除。网络不明时刷新 `GET /files/current`。 |
+| 清理 | 手动删除、取消、失败和到期均先提交 PURGE_PENDING，清空原名、撤销活动任务与租约并作废未确认的文件草稿。已确认试卷保留。按对象键幂等删除，成功后改为 PURGED。宕机或失败由每分钟最多 100 条的扫描重试。失败不会恢复读取权限，待清理对象仍占在途配额。 |
+
+**文件检查。** 微信临时路径可能没有后缀，`originalName` 取自选择结果，只作元数据。校验后缀、MIME（允许通用二进制）、签名与内部结构。PDFBox 严格读取页树，最多 30 页、页面内容流累计 20 MiB，拒绝密码加密及空密码加密。DOCX 检查 ZIP 目录、实际解压字节、CRC、重复和越界路径、主文档关系、内容类型、正文与 XML 结构。拒绝加密、宏工程、DTD 和实体，限制 512 个条目、20 MiB 总解压量、XML 深度 128。当前支持常规 WordprocessingML 命名空间，严格 OOXML 或特殊布局可能需重新导出。校验不提供恶意软件查杀或文字识别。
+
+**存储部署。** `PrivateStorage` 仅提供私有写入、验证、打开、幂等删除。本地实现仅在 dev/test 装载，默认目录为进程工作目录下的 `.local/private-files`，可用 `ZHIXU_FILES_ROOT` 指定独占磁盘目录，禁止指向 Web 根目录、同步盘或共享目录。POSIX 目录要求 0700，Windows 需核对运行账号继承的 NTFS 权限。禁止静态映射、匿名读、公共桶和客户端直连。prod 未注入私有实现时上传返回 503。生产接入前验证桶策略、禁公共访问、最小权限、匿名请求失败、磁盘和临时文件限额、备份删除策略及受限子进程运行环境。
+
+只查清理元数据，不打印原名、路径、文件内容、请求体或登录凭证。排查时核对积压量、最早到期时刻、原因、尝试次数和下次重试时间。恢复目录写权限或存储连通后等待下一轮扫描。
+
+```sql
+SELECT status, purge_reason, COUNT(*) AS files, MIN(expires_at) AS oldest_expiry,
+       MAX(purge_attempts) AS attempts, MIN(retry_at) AS next_retry, MAX(purged_at) AS last_purge
+FROM stored_file
+WHERE status IN ('UPLOADING','PURGE_PENDING','PURGED') OR expires_at <= UTC_TIMESTAMP(6)
+GROUP BY status, purge_reason;
+```

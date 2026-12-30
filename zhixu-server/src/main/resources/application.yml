@@ -3,6 +3,12 @@ spring:
     name: zhixu
   profiles:
     default: prod
+  servlet:
+    multipart:
+      resolve-lazily: true
+      max-file-size: 5MB
+      max-request-size: 6MB
+      file-size-threshold: 0B
   jackson:
     time-zone: UTC
   datasource:

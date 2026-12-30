@@ -1,0 +1,34 @@
+<view class="hero">
+  <view class="kicker">个人题库 · 仅本人可见</view>
+  <view class="title">导入试卷文件</view>
+  <view class="hint">仅上传有权使用的试卷。知序会保存原件用于生成校对稿，24 小时后过期，可提前删除。当前仅支持校验和排队，尚未开放解析。</view>
+</view>
+<view class="panel" wx:if="{{current}}">
+  <view class="eyebrow">已校验 · 排队中 · 课程 #{{current.job.courseId}}</view>
+  <view class="stem">{{current.file.originalName}}</view>
+  <view class="hint">原件 #{{current.file.id}} · 任务 #{{current.job.id}}</view>
+  <view class="hint">{{expires}} 到期（北京时间）</view>
+  <button class="quiet" disabled="{{busy}}" bindtap="remove">取消任务并删除原件</button>
+</view>
+<view class="panel" wx:else>
+  <picker wx:if="{{names.length}}" range="{{names}}" value="{{selected < 0 ? 0 : selected}}" disabled="{{busy}}" bindchange="pick">
+    <view class="choice">{{names[selected] || '选择课程'}} ▾</view>
+  </picker>
+  <navigator wx:elif="{{!busy}}" class="link" url="/pages/course/index">先创建课程 ›</navigator>
+  <view class="hint">每次选一份 PDF 或 DOCX，最大 5 MiB。PDF 最多 30 页，DOCX 解压后最多 20 MiB。请先解除密码保护。</view>
+  <view class="hint">每人限一份在途文件，24 小时最多提交 20 份，含校验失败的文件。</view>
+  <block wx:if="{{uploading}}">
+    <view class="field">{{progress === 100 ? '正在校验文件…' : '正在上传 ' + progress + '%'}}</view>
+    <progress percent="{{progress}}" activeColor="#176955" />
+    <button class="quiet" bindtap="cancel">取消上传</button>
+  </block>
+  <block wx:else>
+    <button class="primary" bindtap="choose" disabled="{{busy || selected < 0}}">从微信聊天选择并上传</button>
+    <button wx:if="{{retry}}" class="quiet" bindtap="retryUpload" disabled="{{busy}}">重试上次上传</button>
+  </block>
+</view>
+<view class="error" wx:if="{{error}}">{{error}}</view>
+<view class="hint" wx:if="{{notice}}">{{notice}}</view>
+<button class="quiet" disabled="{{busy}}" bindtap="refresh">刷新原件状态</button>
+<navigator class="quiet" url="/pages/paper-import/index?courseId={{courseId}}">改用文本导入</navigator>
+<navigator wx:if="{{selected >= 0}}" class="quiet" url="/pages/paper-edit/index?courseId={{courseId}}">改用手录</navigator>

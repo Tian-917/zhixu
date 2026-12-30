@@ -21,7 +21,7 @@ npm.cmd --prefix zhixu-miniapp test
 pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1 -DevTools 'D:/微信web开发者工具'
 ```
 
-最后一条调用该 Windows 安装内的 wcc、wcsc，输出在 `.local/mini-compiler/`。Node 测试加载 dist 中的应用、八页、组件及依赖，检查导航、名称、错误分类、并发、账号隔离、上传和构建内容。运行[全量检查](checks.md)还会在隔离 MySQL 上执行 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)，它用标准输入把一次性测试码交给 [Node 测试](../zhixu-miniapp/tests/http.cjs)。该测试使用编译后的会话模块，适配 wx 存储及网络，发往真实回环 Spring Boot。微信换码端由第 09 步测试替身应答。
+最后一条调用该 Windows 安装内的 wcc、wcsc，输出在 `.local/mini-compiler/`。Node 测试加载 dist 中的应用、18 页、组件及依赖，检查导航、名称、错误分类、并发、账号隔离、上传和构建内容。运行[全量检查](checks.md)还会在隔离 MySQL 上执行 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)，它用标准输入把一次性测试码交给 [Node 测试](../zhixu-miniapp/tests/http.cjs)。该测试使用编译后的会话模块，适配 wx 存储及网络，发往真实回环 Spring Boot。微信换码端由第 09 步测试替身应答。
 
 ## 环境与真机预览
 
@@ -183,3 +183,21 @@ C、cos(x)
 ### 自动复验
 
 按 [Windows 全量检查](checks.md) 运行带 `-Full` 的隔离脚本。它会编译小程序、运行 [页面逻辑测试](../zhixu-miniapp/tests/draft.test.cjs)、[纯解析测试](../zhixu-server/src/test/java/com/zhixu/parser/TextParserTest.java) 和 [真实 HTTP 与 MySQL 联调](../zhixu-miniapp/tests/draft-http.cjs)。联调由 WechatLoginIT 提供测试身份和临时端口，包含六路并发确认及发布新版后重试。模板样式另执行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1`。真机复验长文本粘贴、键盘与上下滚动、弱网返回和切换账号。
+
+## 第 16 步 · 私有文件上传与清理复验
+
+### 平台与真机权限
+
+2026-12-30 直接访问下列微信开放文档，六页均返回 HTTP 200。知序项目仍为游客 AppID，构建环境未配置服务源，本机未发现可用于预览的手机。以下真机项目均待验。
+
+- [选择聊天文件](https://developers.weixin.qq.com/miniprogram/dev/api/media/image/wx.chooseMessageFile.html) 从基础库 2.5.0 可用，2.6.0 支持对 file 类型按扩展名过滤。每次选一份，使用返回的临时路径、名称和字节数。临时路径不写缓存。
+- [上传](https://developers.weixin.qq.com/miniprogram/dev/api/network/upload/wx.uploadFile.html) 使用 HTTPS POST multipart，请求头携带会话和幂等键，字段名为 file，表单带 courseId 和 originalName。检查 HTTP 状态并解析字符串响应。超时 60 秒，监听进度，支持[中断上传](https://developers.weixin.qq.com/miniprogram/dev/api/network/upload/UploadTask.abort.html)。按[网络说明](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html)分别配置 request 与 uploadFile 合法域名，核实端口、备案、证书链和工具校验开关。
+- 管理员按[隐私授权指南](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.html)声明处理用户选择的文件、用途、留存和删除方式，核实服务类目、成员权限和隐私指引已生效。用户主动点击后调用 [wx.requirePrivacyAuthorize](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/privacy/wx.requirePrivacyAuthorize.html)，依赖基础库 2.32.3 及以上，使用官方弹窗。拒绝或 API 不可用时不选文件，仍可粘贴文本或手录。
+- 按上方环境与真机预览步骤配置知序专用账号和可访问的独立测试环境，先确认后端装载私有存储。分别在 iOS、Android 关闭调试，复验首次同意、拒绝、返回、取消选择、中文文件名与文件 MIME、弱网中止、切后台再进入、两账号隔离。记录系统、微信与基础库版本、时间、提交号、结果和脱敏请求号。不要记录凭据、文件内容或真实试卷截图。
+
+### 两个复现案例
+
+1. **正常上传、重开和删除。** 使用仓库[合成 DOCX](../experiments/exam-parser/samples/standard.docx) 或[合成 PDF](../experiments/exam-parser/samples/standard.pdf)。A 登录，进入「题库 → 上传 PDF 或 DOCX · 管理原件」，选择已创建的活动课程，再从聊天选样卷。预期显示已校验、排队中、原件号、任务号和北京时间到期时刻。重进页面应显示同一份。B 的文件页为空，以 A 的 ID 读元数据、原件或删除均为 404。A 点「取消任务并删除原件」确认后，刷新为空，原件访问为 410，任务为 CANCELLED。
+2. **伪造后缀与回收。** 复制上述 DOCX 样卷并把副本改名为 `fake.pdf`，保持内容不变。选中并上传，预期收到 415 FILE_TYPE 及格式不符提示，无新增任务。若已进入对象校验，检查[清理记录](model.md#第-16-步--私有原件与删除补偿)，应有 FILE_TYPE 回收原因，成功后为 PURGED。重选原样卷可以成功。另可用超过 5 MiB 的副本检查客户端在发请求前阻止上传。
+
+无真机时在知序根目录按[全量检查](checks.md)执行自动复验。编译后的页面、选择及上传适配器见 [files-http.cjs](../zhixu-miniapp/tests/files-http.cjs)，HTTP 拒绝、归属、配额和清理重试见 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)，合成加密、损坏及解压超限样本见 [DocumentCheckTest](../zhixu-server/src/test/java/com/zhixu/file/DocumentCheckTest.java)。

@@ -61,6 +61,8 @@ function decode<T>({ statusCode: status, data }: Response): T {
 export interface Upload {
   courseId: string
   filePath: string
+  originalName?: string
+  started?: (task: WechatMiniprogram.UploadTask) => void
   key: string
 }
 
@@ -71,10 +73,12 @@ export function send<T>(url: string, method: Method, token?: string, data?: Body
     if (token) header.Authorization = 'Bearer ' + token
     const options = { url, header, success: resolve, fail: () => failure(reject, 'network') }
     if (upload) {
-      wx.uploadFile({
+      const task = wx.uploadFile({
         ...options, name: 'file', filePath: upload.filePath,
-        formData: { courseId: upload.courseId }, timeout: 60000,
+        formData: { courseId: upload.courseId, ...(upload.originalName ? { originalName: upload.originalName } : {}) },
+        timeout: 60000,
       })
+      upload.started?.(task)
     } else {
       wx.request({ ...options, method, data, timeout: 12000 })
     }

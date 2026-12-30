@@ -145,9 +145,9 @@ flowchart TD
 | 项 | 原型 |
 | --- | --- |
 | 入口与布局 | 题库或课程的「导入试卷」。`[粘贴文本] [选择 PDF/DOCX]`、格式提示、最近任务及状态。`courseId` 可留空，文本导入在开始识别前选定课程。 |
-| 按钮 | 文本可用「复制样例」「开始识别」「改用手录」。第 16–17 步接入文件后提供「重选」「重试」「取消任务」「去校对」。给过失败原因后，网络失败可重试，坏文件可重选。 |
+| 按钮 | 文本可用「复制样例」「开始识别」「改用手录」。文件页从题库或课程进入，选择聊天文件、取消上传、手动重试、刷新状态、取消任务并删除原件。第 17 步接入解析与「去校对」。给过失败原因后，网络失败可重试，坏文件可重选。 |
 | 状态 | 编辑文本、上传中、排队、解析中、待校对、失败、已取消。退出后任务仍可查询。扫描件提示改用文字文件或粘贴，过期原件提示重选。 |
-| 接口 | `POST /drafts/text`、`POST /files`、`GET /parse-jobs`、`GET /parse-jobs/{id}`、`POST /parse-jobs/{id}/retry`、`POST /parse-jobs/{id}/cancel`。使用微信聊天文件选择。 |
+| 接口 | `POST /drafts/text`、`POST /files`、`GET /files/current`、`DELETE /files/upload`、`GET /files/{id}`、`DELETE /files/{id}`、`GET /files/{id}/content`、`GET /parse-jobs`、`GET /parse-jobs/{id}`、`POST /parse-jobs/{id}/retry`、`POST /parse-jobs/{id}/cancel`。使用微信聊天文件选择。 |
 | 返回 | 当前任务留在本人列表，返回题库或来源课程。去校对进入同一个草稿。 |
 | 对应 | ZX-002、ZX-012、ZX-013、ZX-014、ZX-024 |
 

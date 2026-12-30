@@ -41,6 +41,12 @@ public class ApiExceptionHandler {
         if (exception instanceof ApiError.Failure failure) {
             return failure.error();
         }
+        if (exception instanceof org.springframework.web.multipart.MaxUploadSizeExceededException) {
+            return ApiError.FILE_TOO_LARGE;
+        }
+        if (exception instanceof org.springframework.web.multipart.MultipartException) {
+            return ApiError.INVALID_FILE;
+        }
         if (exception instanceof MissingRequestHeaderException missing
                 && "If-Match".equalsIgnoreCase(missing.getHeaderName())) {
             return ApiError.VERSION_REQUIRED;
