@@ -110,3 +110,40 @@ export interface Removal { archived: boolean }
 export type SemesterInput = Pick<Semester, 'name' | 'firstMonday' | 'totalWeeks' | 'slots'>
 export type CourseInput = Pick<Course, 'name' | 'teacher' | 'location' | 'color' | 'semesterId'>
 export type ScheduleInput = Omit<Schedule, 'id' | 'courseId' | 'semesterId' | 'revision'>
+
+export type Priority = 'LOW' | 'NORMAL' | 'HIGH'
+export type TodoView = 'ACTIVE' | 'TODAY' | 'FUTURE' | 'NO_DEADLINE' | 'OVERDUE' | 'COMPLETED' | 'ALL'
+export interface TodoTemplate {
+  title: string
+  note: string | null
+  priority: Priority
+  courseId: string | null
+  paperId: string | null
+  wrongItemId: string | null
+}
+export interface Todo extends TodoTemplate {
+  id: string
+  dueAt: string | null
+  completedAt: string | null
+  seriesId: string | null
+  occurrenceAt: string | null
+  overdue: boolean
+  revision: number
+}
+export interface TodoSeries {
+  id: string
+  template: TodoTemplate
+  firstDate: string
+  localTime: string
+  lastDate: string | null
+  disabledAt: string | null
+  revision: number
+}
+export interface PaperOption {
+  id: string
+  title: string
+  courseId: string
+  status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED'
+  currentVersionId: string | null
+  archivedAt: string | null
+}

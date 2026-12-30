@@ -1,0 +1,30 @@
+<view class="bar">
+  <view class="title">学习待办</view>
+  <navigator class="add" url="/pages/edit-todo/index">＋ 新建待办</navigator>
+</view>
+<view class="filters">
+  <view wx:for="{{views}}" wx:key="key" class="pill {{filter === index ? 'selected' : ''}}"
+    data-index="{{index}}" bindtap="filterBy">{{item.title}}</view>
+</view>
+<view class="bar">
+  <picker range="{{names}}" value="{{course}}" bindchange="pick"><view class="link">{{names[course] || '全部课程'}} ▾</view></picker>
+  <text class="hint">上海时间</text>
+</view>
+<view wx:if="{{error}}" class="panel error">{{error}}<button class="quiet" bindtap="retry">刷新列表</button></view>
+<view wx:elif="{{!loading && !rows.length}}" class="panel">
+  暂无符合条件的待办
+  <view class="hint">可切换筛选条件，或新建一项学习计划。</view>
+</view>
+<view wx:for="{{rows}}" wx:key="id" class="panel task">
+  <navigator class="summary" url="/pages/edit-todo/index?id={{item.id}}">
+    <view class="hint">{{item.course || '独立待办'}}{{item.weekly ? ' · 每周' : ''}}{{item.target ? ' · ' + item.target : ''}}</view>
+    <view class="subject {{item.done ? 'done' : ''}}">{{item.title}}</view>
+    <view class="hint {{item.overdue ? 'danger' : ''}}">{{item.done ? '已完成 · ' : item.overdue ? '逾期 · ' : ''}}{{item.due}}</view>
+  </navigator>
+  <view class="control">
+    <text class="hint {{item.high ? 'danger' : ''}}">{{item.level}}优先级</text>
+    <button class="quiet" disabled="{{saving || loading}}" loading="{{saving === item.id}}" bindtap="toggle" data-id="{{item.id}}">{{item.done ? '撤销' : '完成'}}</button>
+  </view>
+</view>
+<view wx:if="{{loading}}" class="hint">正在读取待办…</view>
+<button wx:elif="{{next}}" class="quiet" bindtap="more">加载更多</button>

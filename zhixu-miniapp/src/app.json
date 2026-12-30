@@ -7,6 +7,8 @@
     "pages/me/index",
     "pages/semester/index",
     "pages/course/index",
+    "pages/todos/index",
+    "pages/edit-todo/index",
     "pages/about/index"
   ],
   "window": {

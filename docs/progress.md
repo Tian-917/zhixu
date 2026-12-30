@@ -203,3 +203,24 @@
 
 - 尚未在微信开发者工具模拟器或真机完成整页交互与真实换码验收。需知序专用 AppID、预发布 HTTPS 合法域名、服务端微信私有配置及体验成员权限。重点复查日期时间控件、窄屏、真机 PUT 与 If-Match、弱网重试和跨设备刷新。其他设备的修改待 30 秒缓存到期后重进首页可见。
 - 旧校园一站匿名数据的课程归并、课次展开与导入仍待迁移流程验证。建卷页面待第 14 步，当前以隔离库试卷验证历史保留。下一步第 12 步「待办与复习任务」，复用本人归属和归档校验，覆盖重复实例去重与完成、撤销。
+
+## 第 12 步 · 待办与复习任务 · 2026-12-30
+
+### 已完成与修改文件
+
+- 查阅桌面两份同名知序指南（项目内缺少指定的 `zhixu-docs/`）、既有进度和第 07 步契约。核对外层工作树及目标远端后，在第 11 步的独立检出 `D:/ZhiXu/.local/知序` 继续，起点 `c801826` 与知序 GitHub main 一致，开发前工作树干净。另一个旧检出 `.local/zhixu-step03` 已快进至该基线。未修改上层校园一站的业务文件或 Git 配置。
+- [后端待办包](../zhixu-server/src/main/java/com/zhixu/todo/) 新增 TodoController、TodoService、TodoValues、WeeklySeries。开放 [AcademicSupport](../zhixu-server/src/main/java/com/zhixu/course/AcademicSupport.java) 中复用的归属锁、幂等创建、游标与参数工具。支持增删改查、完成、撤销、可选课程、优先级、截止时间、每周系列及按周序拆分。复用 V2 的系列表与 `(user_id, series_id, occurrence_at)` 唯一键，V1–V3 均未修改。
+- [小程序](../zhixu-miniapp/src/) 更新 app.json、api/contracts.ts、pages/schedule/index.wxml，新增 api/todo.ts、pages/todos 和 pages/edit-todo。支持无学期新建、七种视图、按课程筛选、分页、单次和后续范围、删除确认及失败保留输入。试卷选择器仅做契约验证。
+- 更新 [OpenAPI](openapi.yaml)、[筛选与系列规则](model.md#第-12-步--待办筛选和修改范围)、[页面](pages.md)、[正常与异常复现](miniapp.md#第-12-步--待办与复习任务复验) 和本进度。修改 [WechatLoginIT、WechatStub](../zhixu-server/src/test/java/com/zhixu/auth/) 与[前端测试](../zhixu-miniapp/tests/)中的 http.cjs、package.test.cjs，新增 todo-http.cjs、todo.test.cjs。
+
+### 测试与回归证据
+
+- Java 17、Node 24.18.0、MySQL 8.4.13.1。最初指定的 Maven 缓存缺少父 POM，改用本机已有默认缓存。沙箱禁止回环访问（10013），通过执行权限审核后，在本机隔离实例运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13412 -HttpPort 18412`。客户端 21、单元及 MVC 20、集成 19、解析样卷 15，共 75 项通过，零跳过。
+- 可控时钟覆盖上海午夜前、恰好到期和超时一微秒。当天已逾期仍属今天，完成后不逾期，撤销恢复，清空截止后归入无期限。六路并发完成同一次只增加一次修订、只生成一个下周实例，撤销再完成未改变下周记录。已验证重复创建、同键异参、过期写入、删除后重放、跨周补齐及按原计划生成。
+- 编译后的小程序逻辑经微信 API 适配器访问真实回环 HTTP 与隔离 MySQL，微信换码使用测试替身。验证无学期待办、快速点击、取消删除、筛选、拆分保留已完成项、错误回滚、停止、归档暂停与恢复、双用户隔离。既有登录续期、上传请求、学期、单双周和冲突课表、首页缓存、异常响应、解析样卷回归通过。
+- 两套空库 V1–V3 迁移成功，回滚探针 0 行，单 JAR 健康 UP，生产配置拒绝、依赖锁、严格 TypeScript 与 OpenAPI 校验通过（56 条路径、88 个操作、72 个原型操作、53 个不同示例）。`pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 编译 14 份 WXML/WXS、6 份 WXSS。证据为本机 `.local/step12-final.log`、`.local/mini-compiler/` 和 `zhixu-server/target/{surefire-reports,failsafe-reports}/`。
+
+### 待实测、遗留与下一步
+
+- 正常用例为每周任务仅改本次、完成、撤销、再次完成和停止后续。异常用例为两端同时编辑，旧版得到 412 且保留输入。详见上述复现步骤。微信开发者工具模拟器、真实换码与真机交互尚待验证，依赖知序 AppID、服务端私有配置和 HTTPS 域名。重点复验日期控件、窄屏、跨午夜刷新和多端弱网。
+- 历史重复任务在首屏查询补齐，超长历史的写入量和耗时待容量测试。旧匿名数据迁移、真实试卷与错题选择、交卷提示均未在本步接入。下一步第 13 步实现期末考试、月历、倒计时与冲突检测。第 21 步完成复习目标、课程与首页联动。

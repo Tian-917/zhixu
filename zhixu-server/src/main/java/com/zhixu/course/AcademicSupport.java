@@ -18,12 +18,12 @@ import tools.jackson.databind.json.JsonMapper;
 import static com.zhixu.common.web.ApiError.*;
 
 @Component
-class AcademicSupport {
-    interface Resource {
+public class AcademicSupport {
+    public interface Resource {
         long revision();
     }
 
-    record Created<T extends Resource>(T value, boolean replay) {}
+    public record Created<T extends Resource>(T value, boolean replay) {}
     record Removal(boolean archived) {}
 
     private final JdbcTemplate jdbc;
@@ -38,17 +38,17 @@ class AcademicSupport {
 
     // Same first lock as IdempotentCreation. Serialize changes to a user's template,
     // current semester and its dependent schedules, including when no child exists yet.
-    void lock(long owner) {
+    public void lock(long owner) {
         if (jdbc.queryForList("SELECT id FROM app_user WHERE id=? AND status='ACTIVE' FOR UPDATE",
                 Long.class, owner).isEmpty()) throw UNAUTHENTICATED.failure();
     }
 
-    long insert(String sql, Object... args) {
+    public long insert(String sql, Object... args) {
         jdbc.update(sql, args);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 
-    <T extends Resource> Created<T> create(long owner, String operation, String key, Object input,
+    public <T extends Resource> Created<T> create(long owner, String operation, String key, Object input,
                                           LongSupplier insert, LongFunction<T> read) {
         var result = creation.execute(owner, operation, key, json.writeValueAsString(input), insert);
         try {
@@ -59,16 +59,16 @@ class AcademicSupport {
         }
     }
 
-    static <T extends Resource> ResponseEntity<T> response(T resource) {
+    public static <T extends Resource> ResponseEntity<T> response(T resource) {
         return ResponseEntity.ok().eTag(Revision.etag(resource.revision())).body(resource);
     }
 
-    static <T extends Resource> ResponseEntity<T> response(Created<T> created) {
+    public static <T extends Resource> ResponseEntity<T> response(Created<T> created) {
         return ResponseEntity.status(created.replay() ? 200 : 201)
                 .eTag(Revision.etag(created.value().revision())).body(created.value());
     }
 
-    static long id(String text) {
+    public static long id(String text) {
         if (text != null && text.matches("[1-9][0-9]{0,18}")) {
             try {
                 return Long.parseLong(text);
@@ -79,13 +79,13 @@ class AcademicSupport {
         throw VALIDATION_ERROR.failure();
     }
 
-    static void fields(JsonNode body, String... allowed) {
+    public static void fields(JsonNode body, String... allowed) {
         if (!body.isObject() || body.isEmpty() || !Set.of(allowed).containsAll(body.propertyNames())) {
             throw VALIDATION_ERROR.failure();
         }
     }
 
-    static String field(JsonNode body, String key, String previous, int limit) {
+    public static String field(JsonNode body, String key, String previous, int limit) {
         var value = body.get(key);
         if (value == null) return previous;
         if (value.isNull()) return null;
@@ -108,13 +108,13 @@ class AcademicSupport {
         return body.get("archived").booleanValue();
     }
 
-    record Cursor(long owner, String filter) {
-        String encode(String boundary) {
+    public record Cursor(long owner, String filter) {
+        public String encode(String boundary) {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(
                     (owner + "/" + filter + "/" + boundary).getBytes(StandardCharsets.UTF_8));
         }
 
-        long decode(String value) {
+        public long decode(String value) {
             try {
                 String text = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8);
                 String prefix = owner + "/" + filter + "/";

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: 知序首发 API
-  version: 1.1.0
+  version: 1.2.0
   description: |-
-    第 07 步接口契约，第 11 步补齐课表操作。路径使用同源 /api/v1，数据只向本人开放。
+    第 07 步接口契约，第 11 步补齐课表操作，第 12 步明确待办筛选和重复系列。路径使用同源 /api/v1，数据只向本人开放。
     默认使用 Bearer 会话。所有响应带 X-Request-Id。所有 ID 用十进制字符串，时间点用 UTC RFC 3339，纯日期和节次按 Asia/Shanghai。
     PATCH 中省略字段保留原值，显式 null 只用于 schema 允许的清空字段。集合返回空数组，列表到末页时 nextCursor 为 null。
     游标绑定本人、过滤条件和排序，失效时回到第一页。关联项不存在或不属于本人一律 404。
@@ -1299,7 +1299,7 @@ paths:
         - $ref: "#/components/parameters/CourseId"
         - name: view
           in: query
-          description: 默认 ACTIVE。TODAY 按上海日历，OVERDUE 仅未完成。
+          description: 默认 ACTIVE（全部未完成）。TODAY 为上海当日截止的未完成项，含当日逾期。FUTURE 自明日零时起，NO_DEADLINE 无截止，均仅未完成。OVERDUE 仅未完成且截止严格早于当前时刻。COMPLETED 仅已完成，ALL 含全部未删除项。
           schema:
             type: string
             enum:
@@ -1419,7 +1419,54 @@ paths:
         - 待办
       summary: 更新本次待办、完成或撤销
       operationId: updateTodo
-      description: 重复实例只改本次。已达到目标完成状态时重放同一请求返回现状。
+      description: 重复实例只改本次。仅提交 completed 且已达到目标状态时，持当前或上一修订号重放返回现状。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoPatch"
+            example:
+              completed: true
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Todo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 待办
+      summary: 微信兼容更新，字段语义同 PATCH。更新本次待办、完成或撤销
+      operationId: updateTodoViaPut
+      description: 重复实例只改本次。仅提交 completed 且已达到目标状态时，持当前或上一修订号重放返回现状。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -1584,7 +1631,60 @@ paths:
         - 待办
       summary: 修改本次及后续重复待办
       operationId: updateTodoSeries
-      description: 服务端以原实例为界拆分系列。已完成实例保留，响应为新系列。
+      description: 以未完成实例的原 occurrenceAt 拆分系列。省略 firstDate 时沿用锚点的上海日期。已完成实例保留，响应为新系列。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: fromOccurrenceAt
+          in: query
+          description: 锚定原实例时间，仅改这次及后续未完成实例。
+          required: true
+          schema:
+            type: string
+            format: date-time
+            pattern: Z$
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TodoSeriesPatch"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodoSeries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 待办
+      summary: 微信兼容更新，字段语义同 PATCH。修改本次及后续重复待办
+      operationId: updateTodoSeriesViaPut
+      description: 以未完成实例的原 occurrenceAt 拆分系列。省略 firstDate 时沿用锚点的上海日期。已完成实例保留，响应为新系列。
       parameters:
         - $ref: "#/components/parameters/Id"
         - name: fromOccurrenceAt

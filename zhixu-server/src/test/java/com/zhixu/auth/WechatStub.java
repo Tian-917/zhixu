@@ -6,6 +6,10 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -26,6 +30,18 @@ class WechatStub implements AutoCloseable {
     private final HttpServer server;
     private final Map<String, String> replies = new ConcurrentHashMap<>();
     private final java.util.concurrent.ExecutorService workers = Executors.newCachedThreadPool();
+
+    volatile Instant now;
+
+    @Bean
+    @Primary
+    Clock testClock() {
+        return new Clock() {
+            public ZoneId getZone() { return ZoneOffset.UTC; }
+            public Clock withZone(ZoneId zone) { return Clock.fixed(instant(), zone); }
+            public Instant instant() { return now == null ? Instant.now() : now; }
+        };
+    }
 
     WechatStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

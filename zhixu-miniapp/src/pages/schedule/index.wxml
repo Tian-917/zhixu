@@ -5,6 +5,9 @@
 </view>
 <block wx:if="{{!signed}}"><course-card /><account /></block>
 <block wx:else>
+  <navigator class="row" url="/pages/todos/index">
+    <view>学习待办<view class="hint">查看截止时间，安排每周复习</view></view>
+  </navigator>
   <view class="bar section">周课表<navigator class="link" url="/pages/semester/index">学期设置与切换 ›</navigator></view>
   <view class="panel" wx:if="{{message}}"><view class="error">{{message}}</view><button class="quiet" bindtap="load">重新加载</button></view>
   <view class="panel" wx:elif="{{!term && !loading}}">

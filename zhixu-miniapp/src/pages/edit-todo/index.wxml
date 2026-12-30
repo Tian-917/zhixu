@@ -1,0 +1,52 @@
+<view class="bar">
+  <view class="title">{{todo ? '编辑待办' : '新建待办'}}</view>
+  <navigator class="link" open-type="navigateBack">取消</navigator>
+</view>
+<block wx:if="{{ready}}">
+  <view class="panel" wx:if="{{series}}">
+    <view class="bar" wx:if="{{!series.disabledAt && !todo.completedAt}}">同时修改后续每周任务
+      <switch color="#176955" checked="{{following}}" data-field="following" bindchange="toggle"/>
+    </view>
+    <view class="hint">{{following ? '本表单将覆盖本次及后续未完成项，已完成记录保留。' : '仅修改本次，其他日期和重复规则保持不变。'}}</view>
+  </view>
+  <view class="panel">
+    <text class="field">待办标题</text>
+    <input maxlength="160" placeholder="例如 整理本周高数错题" value="{{title}}" data-field="title" bindinput="input"/>
+    <view class="pair">
+      <view><text class="field">所属课程</text>
+        <picker range="{{names}}" value="{{course}}" data-field="course" bindchange="input" disabled="{{todo && (todo.paperId || todo.wrongItemId)}}">
+          <view class="choice">{{names[course]}} ▾</view>
+        </picker>
+      </view>
+      <view><text class="field">优先级</text>
+        <picker range="{{labels}}" value="{{priority}}" data-field="priority" bindchange="input">
+          <view class="choice">{{labels[priority]}} ▾</view>
+        </picker>
+      </view>
+    </view>
+    <text class="field">备注</text>
+    <textarea class="choice" style="width:100%;box-sizing:border-box" auto-height maxlength="10000" placeholder="选填" value="{{note}}" data-field="note" bindinput="input"/>
+  </view>
+  <view class="panel">
+    <view class="bar" wx:if="{{!todo}}">每周重复<switch color="#176955" checked="{{weekly}}" data-field="weekly" bindchange="toggle"/></view>
+    <view class="bar">{{dated ? '截止时间（上海）' : '无期限'}}
+      <switch color="#176955" checked="{{dated}}" disabled="{{following || (!todo && weekly)}}" data-field="dated" bindchange="toggle"/>
+    </view>
+    <view class="pair" wx:if="{{dated}}">
+      <picker mode="date" value="{{date}}" data-field="date" bindchange="input"><view class="choice">{{date}} ▾</view></picker>
+      <picker mode="time" value="{{time}}" data-field="time" bindchange="input"><view class="choice">{{time}} ▾</view></picker>
+    </view>
+    <block wx:if="{{following || (!todo && weekly)}}">
+      <text class="field">重复到（含当天）</text>
+      <view class="bar">
+        <picker mode="date" start="{{date}}" value="{{lastDate || date}}" data-field="lastDate" bindchange="input"><view class="choice">{{lastDate || '不设结束日'}} ▾</view></picker>
+        <text class="link" wx:if="{{lastDate}}" bindtap="clearEnd">清除</text>
+      </view>
+    </block>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}<text class="link" wx:if="{{todo}}" bindtap="load">  重新读取</text></view>
+  <button class="primary" bindtap="save" disabled="{{busy}}">{{following ? '保存本次及后续' : series ? '仅保存本次' : '保存待办'}}</button>
+  <button class="quiet danger" wx:if="{{todo}}" bindtap="remove" disabled="{{busy}}">{{following ? '停止本次及后续' : series ? '仅删除本次' : '删除待办'}}</button>
+</block>
+<view class="panel error" wx:elif="{{error}}">{{error}}<button class="quiet" bindtap="load">重试</button></view>
+<view class="hint" wx:else>正在读取…</view>

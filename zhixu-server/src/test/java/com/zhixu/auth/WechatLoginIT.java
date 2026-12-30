@@ -46,7 +46,8 @@ class WechatLoginIT {
 
     @AfterEach
     void cleanup() {
-        for (String table : List.of("idempotency_record", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
+        stub.now = null;
+        for (String table : List.of("idempotency_record", "todo", "todo_series", "schedule", "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                     stub.app, stub.app + "-other");
         }
@@ -61,7 +62,7 @@ class WechatLoginIT {
             builder.header("Authorization", "Bearer " + token);
         }
         if (etag != null) {
-            builder.header("If-Match", etag);
+            builder.header(method.equals("POST") ? "Idempotency-Key" : "If-Match", etag);
         }
         if (body != null) {
             builder.header("Content-Type", "application/json");
@@ -129,6 +130,117 @@ class WechatLoginIT {
         } finally {
             client.destroyForcibly();
         }
+    }
+
+    private JsonNode todos(String token, String view) throws Exception {
+        var response = get("/todos?view=" + view, token);
+        assertEquals(200, response.statusCode(), response.body());
+        return json.readTree(response.body()).get("items");
+    }
+
+    @Test
+    void midnightEqualityReplayAndUndo() throws Exception {
+        var token = token("todo-clock");
+        stub.now = Instant.parse("2027-03-01T15:59:59Z");
+        String input = """
+                {"title":"复习","dueAt":"2027-03-01T16:00:00Z"}
+                """;
+        var first = request("POST", "/todos", token, input, "todo-midnight-001");
+        assertEquals(201, first.statusCode(), first.body());
+        var path = "/todos/" + json.readTree(first.body()).get("id").asString();
+        assertEquals(200, request("POST", "/todos", token, input, "todo-midnight-001").statusCode());
+        error(request("POST", "/todos", token, input.replace("复习", "重做"), "todo-midnight-001"),
+                409, "IDEMPOTENCY_CONFLICT");
+        assertEquals(1, todos(token, "FUTURE").size());
+        assertEquals(0, todos(token, "TODAY").size());
+        stub.now = stub.now.plusSeconds(1);
+        assertEquals(0, todos(token, "FUTURE").size());
+        assertFalse(todos(token, "TODAY").get(0).get("overdue").booleanValue());
+        assertEquals(0, todos(token, "OVERDUE").size());
+        stub.now = stub.now.plusNanos(1000);
+        assertTrue(todos(token, "TODAY").get(0).get("overdue").booleanValue());
+        assertEquals(1, todos(token, "OVERDUE").size());
+        String done = "{\"completed\":true}";
+        String undo = "{\"completed\":false}";
+        assertEquals(200, request("PATCH", path, token, done, "\"1\"").statusCode());
+        assertFalse(todos(token, "COMPLETED").get(0).get("overdue").booleanValue());
+        assertEquals(0, todos(token, "OVERDUE").size());
+        assertEquals(0, todos(token, "TODAY").size());
+        for (int i = 0; i < 2; i++) assertEquals(200, request("PUT", path, token, undo, "\"2\"").statusCode());
+        error(request("PUT", path, token, done, "\"1\""), 412, "VERSION_CONFLICT");
+        assertEquals(3, todos(token, "OVERDUE").get(0).get("revision").intValue());
+        assertEquals(200, request("PUT", path, token, "{\"dueAt\":null}", "\"3\"").statusCode());
+        assertFalse(todos(token, "NO_DEADLINE").get(0).get("overdue").booleanValue());
+        assertEquals(0, todos(token, "OVERDUE").size());
+    }
+
+    @Test
+    void statusRetriesCannotOverwriteAnotherEditAndRemovedRowsStayHidden() throws Exception {
+        var token = token("todo-retry");
+        stub.now = Instant.parse("2027-03-01T16:00:00Z");
+        var body = "{\"title\":\"自测\"}";
+        var key = "todo-retry-status";
+        var create = request("POST", "/todos", token, body, key);
+        assertEquals(201, create.statusCode(), create.body());
+        var path = "/todos/" + json.readTree(create.body()).get("id").asString();
+        var done = "{\"completed\":true}";
+        assertEquals(200, request("PUT", path, token, done, "\"1\"").statusCode());
+        error(request("PUT", path, token, done, null), 428, "VERSION_REQUIRED");
+        error(request("PUT", path, token, done, "\"9\""), 412, "VERSION_CONFLICT");
+        var mixed = "{\"completed\":true,\"title\":\"不能覆盖\"}";
+        error(request("PUT", path, token, mixed, "\"1\""), 412, "VERSION_CONFLICT");
+        assertEquals("自测", todos(token, "COMPLETED").get(0).get("title").asString());
+        assertEquals(204, request("DELETE", path, token, null, "\"2\"").statusCode());
+        error(request("POST", "/todos", token, body, key), 410, "RESOURCE_GONE");
+        assertEquals(0, todos(token, "ALL").size());
+    }
+
+    @Test
+    void concurrentCompletionKeepsOneSuccessorAndOriginalAnchor() throws Exception {
+        String token = token("weekly");
+        stub.now = Instant.parse("2027-03-01T15:58:00Z");
+        String body = """
+                {"template":{"title":"每周复习","priority":"HIGH"},"firstDate":"2027-03-01","localTime":"23:59"}
+                """;
+        var created = request("POST", "/todo-series", token, body, "weekly-replay-001");
+        assertEquals(201, created.statusCode(), created.body());
+        assertEquals(200, request("POST", "/todo-series", token, body, "weekly-replay-001").statusCode());
+        var first = todos(token, "TODAY").get(0);
+        var path = "/todos/" + first.get("id").asString();
+        var anchor = first.get("occurrenceAt").asString();
+        String edit = """
+                {"title":"仅此一次","dueAt":"2027-03-02T16:00:00Z"}
+                """;
+        assertEquals(200, request("PUT", path, token, edit, "\"1\"").statusCode());
+        String done = "{\"completed\":true}";
+        var pool = Executors.newFixedThreadPool(6);
+        var start = new CyclicBarrier(6);
+        var results = new ArrayList<Future<HttpResponse<String>>>();
+        try {
+            for (int i = 0; i < 6; i++) results.add(pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return request("PATCH", path, token, done, "\"2\"");
+            }));
+            for (var response : results) {
+                var r = response.get(15, TimeUnit.SECONDS);
+                assertEquals(200, r.statusCode(), r.body());
+                assertEquals(3, json.readTree(r.body()).get("revision").intValue());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        var rows = todos(token, "ALL");
+        assertEquals(2, rows.size());
+        assertEquals("每周复习", rows.get(0).get("title").asString());
+        assertEquals("2027-03-08T15:59:00Z", rows.get(0).get("dueAt").asString());
+        assertEquals(anchor, rows.get(1).get("occurrenceAt").asString());
+        assertEquals(200, request("PUT", path, token, "{\"completed\":false}", "\"3\"").statusCode());
+        assertEquals(200, request("PUT", path, token, done, "\"4\"").statusCode());
+        assertEquals(2, todos(token, "ALL").size());
+        assertEquals(rows.get(0), todos(token, "ACTIVE").get(0));
+        stub.now = Instant.parse("2027-03-15T16:00:00Z");
+        assertEquals(2, todos(token, "OVERDUE").size());
+        assertEquals(3, todos(token, "ALL").size());
     }
 
     @Test

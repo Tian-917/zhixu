@@ -1,0 +1,10 @@
+.add, .pill { padding: 12rpx 22rpx; border-radius: 40rpx; font-size: 27rpx; }
+.filters { display: flex; flex-wrap: wrap; gap: 14rpx; margin: 28rpx 0 16rpx; }
+.pill { color: var(--muted); background: white; }
+.add, .selected { color: white; background: var(--accent); }
+.task { display: flex; align-items: center; gap: 22rpx; }
+.summary { flex: 1; min-width: 0; }
+.subject { font-size: 34rpx; font-weight: 600; margin: 8rpx 0; }
+.done { text-decoration: line-through; color: var(--muted); }
+.control { text-align: center; }
+.control .quiet { margin: 12rpx 0 0; font-size: 28rpx; line-height: 72rpx; padding: 0 32rpx; }
