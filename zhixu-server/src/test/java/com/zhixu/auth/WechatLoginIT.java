@@ -791,6 +791,56 @@ class WechatLoginIT {
     }
 
     @Test
+    void practiceRejectsAnEmptyPublishedPaperAndSerializesCompetingAnswers() throws Exception {
+        var token = token("practice-concurrency");
+        var course = examCourse(token);
+        var created = request("POST", "/papers", token,
+                "{\"title\":\"自测\",\"courseId\":\"" + course + "\"}", "practice-race-paper");
+        var paper = json.readTree(created.body()).get("id").asString();
+        var path = "/papers/" + paper;
+        String questions = """
+                {"title":"自测","questions":[
+                  {"type":"TRUE_FALSE","stem":"题一","maxScore":1,"options":[],"referenceAnswer":{"value":true}},
+                  {"type":"TRUE_FALSE","stem":"题二","maxScore":1,"options":[],"referenceAnswer":{"value":false}}]}
+                """;
+        assertEquals(200, request("PUT", path + "/draft", token, questions, "\"1\"").statusCode());
+        var version = json.readTree(publish(path, token, 2).body()).get("id").asString();
+        var body = "{\"paperId\":\"" + paper + "\",\"mode\":\"RANDOM\"}";
+        // Simulate a malformed historical snapshot in the isolated test database.
+        jdbc.update("DELETE FROM question_version WHERE paper_id=? AND paper_version_id=?", paper, version);
+        error(request("POST", "/practices", token, body, "practice-start-race"), 422, "INVALID_CONTENT");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM practice WHERE paper_id=?", Integer.class, paper));
+        assertEquals(200, request("PUT", path + "/draft", token, questions, "\"3\"").statusCode());
+        publish(path, token, 4);
+        var started = request("POST", "/practices", token, body, "practice-start-race");
+        assertEquals(201, started.statusCode());
+        var run = json.readTree(started.body());
+        var base = "/practices/" + run.at("/practice/id").asString();
+        var answer = base + "/answers/" + run.at("/items/0/id").asString();
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CyclicBarrier(2);
+            var writes = new ArrayList<Future<Integer>>();
+            for (boolean value : List.of(true, false)) {
+                writes.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return request("PUT", answer, token,
+                            "{\"expectedRevision\":0,\"answer\":{\"value\":" + value + "}}", null).statusCode();
+                }));
+            }
+            var statuses = List.of(writes.get(0).get(), writes.get(1).get());
+            assertEquals(List.of(200, 409), statuses.stream().sorted().toList());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, json.readTree(get(base, token).body()).at("/items/0/answerRevision").intValue());
+        var moved = request("PATCH", base + "/position", token, "{\"position\":2}", "\"2\"");
+        assertEquals("\"3\"", moved.headers().firstValue("ETag").orElseThrow());
+        error(request("PUT", base + "/position", token, "{\"position\":1}", "\"2\""), 412, "VERSION_CONFLICT");
+        assertEquals(2, json.readTree(get(base, token).body()).at("/practice/currentPosition").intValue());
+    }
+
+    @Test
     void publishingAnotherVersionPreservesSubmittedAnswersAndGrades() throws Exception {
         var token = token("paper-history");
         var course = examCourse(token);
@@ -844,6 +894,10 @@ class WechatLoginIT {
 
         // Step 19 owns submission and grading. Seed a completed attempt to check its historical joins.
         jdbc.update("UPDATE practice SET status='SUBMITTED' WHERE id=?", practice);
+        error(request("PUT", answerPath, token, "{\"expectedRevision\":20,\"answer\":null}", null),
+                409, "STATE_CONFLICT");
+        error(request("PATCH", "/practices/" + practice + "/position", token, "{\"position\":1}", "\"21\""),
+                409, "STATE_CONFLICT");
         jdbc.update("""
                 INSERT INTO submission(user_id,practice_id,request_key)
                 SELECT user_id,id,'submitted-test-key' FROM practice WHERE id=?

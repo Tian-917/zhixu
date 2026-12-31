@@ -58,6 +58,7 @@ export class Session {
     }
     return {
       check,
+      owner,
       get: <T>(key: string) => {
         check()
         return this.cache.get(key) as T | undefined

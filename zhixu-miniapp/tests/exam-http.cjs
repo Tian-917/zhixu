@@ -7,7 +7,9 @@ const rejects = (promise, status, code) => assert.rejects(promise, { status, cod
 function page(name) {
   let config
   global.Page = options => { config = options }
-  require('../dist/pages/' + name + '/index')
+  const path = require.resolve('../dist/pages/' + name + '/index')
+  delete require.cache[path]
+  require(path)
   config.setData = data => Object.assign(config.data, data)
   return config
 }

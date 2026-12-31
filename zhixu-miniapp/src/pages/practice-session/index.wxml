@@ -1,21 +1,51 @@
 <view class="eyebrow">{{title}}</view>
+<view class="hint" wx:if="{{busy}}">正在恢复练习…</view>
 <view class="error" wx:if="{{error}}">{{error}}<button wx:if="{{!item}}" class="quiet" bindtap="load">重试</button></view>
-<block wx:if="{{item}}">
-  <view class="section bar">第 {{index + 1}} / {{count}} 题<text class="tag" wx:if="{{item.selfReview}}">需自评</text></view>
+<view class="panel" wx:if="{{locked}}">本次练习已交卷，不能再修改作答。</view>
+<block wx:elif="{{item}}">
+  <view class="section bar">第 {{index + 1}} / {{count}} 题<text class="link" bindtap="toggleCard">{{card ? '收起' : '答题卡'}} · 已答 {{answered}}</text></view>
+  <view class="error" wx:if="{{storageFailed}}">本机暂存失败，请清理空间或同步成功后再离开。</view>
+  <view class="hint" wx:if="{{offline}}">当前显示上次读取的练习，联网后请重试。</view>
+  <view class="bar" wx:if="{{pending || moving || syncing || storageFailed || offline}}">
+    <text class="tag">{{pending}} 题待同步{{moving ? ' · 题位待同步' : ''}}</text>
+    <button class="link" size="mini" disabled="{{syncing}}" bindtap="retry">{{syncing ? '同步中…' : '重试同步'}}</button>
+  </view>
+  <view wx:if="{{card}}" class="panel">
+    <view class="bar">答题卡<text class="link" bindtap="missed" wx:if="{{answered < count}}">检查漏答</text></view>
+    <scroll-view scroll-y style="max-height: 440rpx; height: {{count > 12 ? 440 : 240}}rpx">
+      <view class="actions">
+        <text wx:for="{{cards}}" wx:for-index="n" wx:key="id" class="chip {{n === index ? 'selected' : item.pending ? 'tag' : ''}}" data-index="{{n}}" bindtap="pick">{{n + 1}} {{item.state}}</text>
+      </view>
+    </scroll-view>
+  </view>
   <view class="panel">
-    <view class="eyebrow">{{label}} · {{item.maxScore}} 分</view>
-    <view class="stem">{{item.stem}}</view>
-    <view class="option-row" wx:for="{{form.options}}" wx:key="key" bindtap="input" data-key="{{item.key}}">
-      <text class="chip {{item.selected ? 'selected' : ''}}">{{item.selected ? '✓ ' : ''}}{{letters[index]}}</text><text>{{item.body}}</text>
+    <view class="bar">
+      <text class="eyebrow">{{label}} · {{item.maxScore}} 分 · {{message}}</text>
+      <text class="tag" wx:if="{{item.selfReview}}">需自评</text>
     </view>
-    <picker wx:if="{{item.type === 'TRUE_FALSE'}}" range="{{judgments}}" value="{{form.judgment}}" bindchange="input"><view class="choice">{{judgments[form.judgment]}} ▾</view></picker>
-    <textarea wx:elif="{{!item.options.length}}" maxlength="10000" auto-height value="{{form.text}}" bindinput="input" placeholder="{{item.type === 'FILL' ? '每行填写一个空' : '输入你的作答'}}" />
-    <view class="hint">{{message}}</view>
-    <button class="primary" disabled="{{busy || !dirty}}" loading="{{busy}}" bindtap="save">保存本题</button>
+    <view class="stem">{{item.stem}}</view>
+    <view class="option-row" wx:for="{{form.options}}" wx:for-item="option" wx:key="key" bindtap="input" data-id="{{item.id}}" data-key="{{option.key}}">
+      <text class="chip {{option.selected ? 'selected' : ''}}">{{option.selected ? '✓ ' : ''}}{{letters[index]}}</text><text>{{option.body}}</text>
+    </view>
+    <picker wx:if="{{item.type === 'TRUE_FALSE'}}" data-id="{{item.id}}" range="{{judgments}}" value="{{form.judgment}}" bindchange="input"><view class="choice">{{judgments[form.judgment]}} ▾</view></picker>
+    <textarea wx:elif="{{!item.options.length}}" data-id="{{item.id}}" maxlength="10000" auto-height value="{{form.text}}" bindinput="input" placeholder="{{item.type === 'FILL' ? '每行填写一个空' : '输入你的作答'}}" />
+    <block wx:if="{{conflict}}">
+      <view class="error">其他设备已更新。上方为本机作答，云端作答为「{{remote}}」。</view>
+      <view class="actions">
+        <button class="quiet" bindtap="resolve" data-use="remote">采用云端</button>
+        <button class="primary" bindtap="resolve" data-use="local">保留本机</button>
+      </view>
+    </block>
   </view>
   <view class="actions">
-    <button class="quiet" disabled="{{busy || !index}}" data-step="-1" bindtap="step">上一题</button>
-    <button class="quiet" disabled="{{busy || index + 1 >= count}}" data-step="1" bindtap="step">下一题</button>
+    <button class="quiet" disabled="{{!index}}" data-step="-1" bindtap="step">上一题</button>
+    <button class="primary" disabled="{{index + 1 >= count}}" data-step="1" bindtap="step">下一题</button>
   </view>
-  <view class="hint">逐题保存后即可返回，在试卷详情中打开原练习查看作答。</view>
+  <view class="bar">
+    <text class="link" bindtap="exit">保存并退出</text>
+    <text class="link" bindtap="checkSubmit">交卷前检查</text>
+  </view>
+  <view class="panel" wx:if="{{review}}">{{review}}
+    <text class="link" bindtap="missed" wx:if="{{answered < count}}">　检查漏答</text>
+  </view>
 </block>

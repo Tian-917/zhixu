@@ -1,29 +1,44 @@
+import { ongoing, lastAttempt, summary } from '../../api/practice'
 import { session } from '../../api/session'
 import { daily, feedback, today } from '../../api/academic'
 import { Card, card } from '../../api/exam'
 import { Lesson, NextExams } from '../../api/contracts'
 
 Page({
-  data: { signed: false, date: '', week: 0, lessons: [] as Lesson[], message: '', loading: false,
+  data: { resume: null as ReturnType<typeof summary> | null, local: false, signed: false, date: '', week: 0, lessons: [] as Lesson[], message: '', loading: false,
     exams: [] as Card[], examError: '', examLoading: false, upcoming: false },
   off() {},
   request: 0,
-  examRequest: 0,
+  practiceRequest: 0, examRequest: 0,
   timer: 0,
   onShow() {
     this.off = session.subscribe(({ user }) => {
       this.request++
       this.setData({ signed: !!user, lessons: [], message: '', week: 0 })
+      this.setData({ resume: null, local: false })
+      this.practiceRequest++
       this.examRequest++
       clearTimeout(this.timer)
       this.setData({ exams: [], upcoming: false, examError: '' })
       if (user) {
         void this.refresh()
         void this.refreshExams()
+        void this.refreshPractice()
       }
     })
   },
-  onHide() { this.off(); this.request++; this.examRequest++; clearTimeout(this.timer) },
+  onHide() { this.off(); this.practiceRequest++; this.request++; this.examRequest++; clearTimeout(this.timer) },
+  async refreshPractice() {
+    const generation = ++this.practiceRequest
+    try {
+      const { rows } = await ongoing('', 1)
+      if (generation === this.practiceRequest) this.setData({ resume: rows[0] || null })
+    } catch {
+      if (generation === this.practiceRequest) {
+        try { this.setData({ resume: lastAttempt(), local: true }) } catch { this.setData({ resume: null }) }
+      }
+    }
+  },
   async refreshExams() {
     const request = ++this.examRequest
     clearTimeout(this.timer)

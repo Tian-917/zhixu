@@ -345,3 +345,25 @@
 - 仅使用合成文件，微信换码和客户端平台能力使用测试替身。仍为游客 AppID，尚未验收真实微信授权、弱网、iOS 和 Android 真机切后台。生产私有存储未接入时上传仍返回 503。待验证专用 AppID、合法 HTTPS 域名与私有存储权限。
 - 不做 OCR，复杂图形、公式、表格和多栏排版需人工核对。80 MiB 为 Java 堆限制，另限制直接内存、元空间和代码缓存。子进程与主应用同系统账号，无独立操作系统权限沙箱。第 24 步在目标 2 核 2 GB 环境验证整机峰值、并发上传预检、长时间答题和备份竞争。
 - 下一步第 18 步「刷题、答题卡与续答」，基于已发布的不可变版本完善题序、单题暂存、离线恢复和冲突处理。
+
+## 第 18 步 · 刷题、答题卡与续答 · 2026-12-31
+
+### 已完成与修改文件
+
+- 核对独立仓库 `D:/ZhiXu/.local/知序`。开始时工作区干净，本地与 GitHub Tian-917/zhixu 的 main 均为 `978fb0a`。项目内未收录 zhixu-docs，按原记录查阅桌面两份同名指南和本文件。未改外层校园一站或远程配置。
+- [练习后端](../zhixu-server/src/main/java/com/zhixu/practice/) 修改 PracticeController、PracticeService。沿用第 14 步的顺序练习、本人归属锁、单题版本控制及练习专用题面。随机和按题型在创建事务内一次固定版本与连续题序。增加题位更新、总修订号校验，拒绝空题卷及已交卷写入。复用 V2，无需改动迁移。
+- [小程序](../zhixu-miniapp/src/) 新增 api/practice.ts，修改 api/paper.ts、api/session.ts、components/account/index.ts、pages/home 和 pages/paper 的 TS 与 WXML，以及 pages/practice 和 pages/practice-session 的 TS、WXML 与 JSON。可选模式，首页和刷题 Tab 续答，答题卡跳转。按账号和练习暂存、重连补发、冲突选择、交卷前同步与漏答检查均已接入。
+- [测试](../zhixu-miniapp/tests/) 新增 practice.test.cjs，修改 paper-http.cjs、exam-http.cjs 与 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)。同步 [OpenAPI](openapi.yaml)、[数据模型](model.md#第-18-步--练习会话版本与暂存)、[页面](pages.md)、[正常与异常复验](miniapp.md#第-18-步--刷题与续答复验) 和本文件。
+
+### 测试与回归证据
+
+- 本机 MySQL 在含中文的临时目录启动失败。用 `subst.exe` 将仓库自身的 `.local` 临时映射至空闲 X 盘，运行结束已移除映射。首次联调发现考试脚本重复加载首页时受 Node 模块缓存影响，改为每次加载前清除该页面模块缓存，保留原考试断言。
+- 在 PowerShell 7、Java 17、Node 24.18.0、MySQL 8.4.13.1 运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot X:/ -DbPort 13418 -HttpPort 18418`。客户端 40、Java 单元与 MVC 33、集成 30、解析样卷 15，全量通过。两套空库 V1–V4 成功，事务回滚后 0 行，依赖锁和生产配置检查通过，单 JAR 健康 UP。日志在 `.local/step18-regression.log`。
+- 补充同账号旧页面乱序回执及多练习隔离断言后，执行 `npm.cmd --prefix zhixu-miniapp run build`、`npm.cmd --prefix zhixu-miniapp test`，客户端 42 通过，合计 120 项，零跳过。执行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 编译 24 份 WXML/WXS 和 7 份 WXSS。执行 `node scripts/contract/validate.mjs` 校验 59 条路径、95 个操作、83 个原型操作。证据在 `.local/step18-client.log`、`.local/mini-compiler/` 和 Maven 测试报告。
+- 正常案例从题库发布三题，选随机练习，答题卡跳至第 3 题，保存退出后从首页及刷题重开同一编号。编译页面经微信 API 适配器访问真实 HTTP 和 MySQL，确认题序、题位、按题型筛选及漏答提示，练习响应不含参考答案、解析、来源和自动规则。
+- 异常案例在简答题确认后断网修改、退后台，再由另一请求改同题。已确认作答未丢，交卷前检查拦截待同步。恢复后展示两份作答，选本机值后云端修订号为 3，题序未变。另测快速切题、旧回执迟到、账号切换、缓存异常、清空、空卷回滚、并发同版本写入仅一次成功、过期题位、已交卷拒写。登录、课表、待办、考试、题库改版、文本导入、文件上传与解析回归通过。
+
+### 待实测、阻塞与下一步
+
+- 无已知本地开发阻塞。项目仍使用游客 AppID，微信换码及网络事件使用测试适配器。未做真实微信授权、iOS/Android 断网杀进程、双端真机及存储配额极限测试。已验证账号的进程内可离线重开最近练习，冷启动要联网验证原账号再恢复。暂存失败会提示并阻止「保存并退出」，强制结束进程前需确认已同步。
+- 本步只检查待同步项和漏答，已交卷场景使用隔离库预置状态。第 19 步接入事务交卷、防重、自动判分、自评和结果页。

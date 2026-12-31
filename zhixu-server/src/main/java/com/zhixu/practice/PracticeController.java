@@ -43,6 +43,13 @@ public class PracticeController {
         return ResponseEntity.status(status).eTag(Revision.etag(result.practice().revision())).body(result);
     }
 
+    @RequestMapping(path = "/{id}/position", method = {RequestMethod.PATCH, RequestMethod.PUT})
+    ResponseEntity<Practice> position(@RequestAttribute(SESSION) Session session, @PathVariable String id,
+            @RequestHeader(value = "If-Match", required = false) String match, @RequestBody JsonNode body) {
+        var result = practices.position(session.owner(), id(id), match, body);
+        return ResponseEntity.ok().eTag(Revision.etag(result.revision())).body(result);
+    }
+
     @PutMapping("/{id}/answers/{itemId}")
     Saved save(@RequestAttribute(SESSION) Session session, @PathVariable String id,
                @PathVariable String itemId, @RequestBody JsonNode body) {

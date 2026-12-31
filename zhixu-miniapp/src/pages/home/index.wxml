@@ -20,6 +20,12 @@
     </view>
     <navigator wx:if="{{!upcoming}}" class="row" url="/pages/exam/index">暂无待考 · 添加考试</navigator>
   </block>
+  <navigator wx:if="{{resume}}" class="row" url="/pages/practice-session/index?id={{resume.id}}">
+    <view>继续练习 · {{resume.paperTitle}}
+      <view class="hint">{{local ? '本机记录 · ' : ''}}第 {{resume.position}} / {{resume.itemCount}} 题　{{resume.pending ? resume.pending + ' 题待同步' : '已答 ' + resume.answeredCount + ' 题'}}</view>
+    </view>
+  </navigator>
+  <navigator wx:else class="row" open-type="switchTab" url="/pages/practice/index">查看进行中练习</navigator>
   <view class="section bar">今日课程 <text class="hint">{{date}} {{week ? '· 第 ' + week + ' 周' : ''}}</text></view>
   <view wx:if="{{loading}}" class="panel">正在查课表…</view>
   <view wx:elif="{{message}}" class="panel">

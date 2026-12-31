@@ -21,7 +21,7 @@ Component({
     logout() {
       wx.showModal({
         title: '退出登录？',
-        content: '将清除本机登录信息，已保存的云端数据会保留。',
+        content: '将清除本机登录信息。待同步作答仅保留在本机，请用原账号重新打开相应练习同步。',
         confirmText: '退出',
         confirmColor: '#176955',
         success: async ({ confirm }) => {

@@ -26,6 +26,8 @@ export interface Question extends Face {
 }
 export interface Detail { version: Version, instructions: string | null, questions: (Question & { id: string })[] }
 export interface Practice {
+  courseId: string, mode: 'ORDERED' | 'RANDOM' | 'BY_TYPE' | 'WRONG_RETRY', status: 'IN_PROGRESS' | 'SUBMITTED'
+  currentPosition: number, revision: number, updatedAt: string
   id: string, paperId: string, paperTitle: string, paperVersionId: string, itemCount: number, answeredCount: number
 }
 export interface Item extends Face { id: string, selfReview: boolean, answer: Answer, answerRevision: number }

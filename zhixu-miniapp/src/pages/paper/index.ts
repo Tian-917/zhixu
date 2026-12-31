@@ -7,9 +7,10 @@ Page({
   data: {
     paper: null as Paper | null, versions: [] as Version[], selected: null as Version | null,
     part: 0, parts: 1, rows: [] as ReturnType<typeof preview>[], history: [] as Practice[],
+    modes: ['顺序练习', '随机练习'], mode: 0,
     course: '', instructions: '', busy: false, error: '', total: '', self: 0, summary: '', reveal: false,
   },
-  path: '', creation: new Creation(),
+  available: [] as typeof types, path: '', creation: new Creation(),
   pages: [] as ReturnType<typeof previewPages>,
   turn(e: WechatMiniprogram.TouchEvent) {
     const part = this.data.part + Number(e.currentTarget.dataset.step)
@@ -48,6 +49,8 @@ Page({
       const count = detail.questions.filter(q => q.type === type).length
       return count ? names[type] + ' ' + count : ''
     }).filter(Boolean).join('　')
+    this.available = types.filter(type => detail.questions.some(q => q.type === type))
+    this.setData({ modes: ['顺序练习', '随机练习', ...this.available.map(type => '只练' + names[type] + '题')], mode: 0 })
     this.pages = previewPages(detail.questions)
     this.setData({ selected: detail.version, summary, rows: this.pages[0], part: 0, parts: this.pages.length,
       reveal: !detail.version.publishedAt, instructions: detail.instructions || '',
@@ -83,10 +86,15 @@ Page({
       await this.load()
     })
   },
+  chooseMode(e: WechatMiniprogram.PickerChange) { this.setData({ mode: Number(e.detail.value) }) },
   start() {
     return this.run(async () => {
       const paper = this.data.paper!
-      const result = await this.creation.submit<Run>('/practices', { paperId: paper.id, mode: 'ORDERED' })
+      const index = this.data.mode
+      const choice = index < 2 ? { mode: index ? 'RANDOM' : 'ORDERED' }
+        : { mode: 'BY_TYPE', type: this.available[index - 2] }
+      const result = await this.creation.submit<Run>('/practices', { paperId: paper.id, ...choice })
+      session.accountCache().set('lastAttempt', result)
       wx.navigateTo({ url: '/pages/practice-session/index?id=' + result.practice.id })
     })
   },

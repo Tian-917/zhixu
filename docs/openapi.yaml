@@ -3477,7 +3477,7 @@ paths:
         - 练习与判分
       summary: 开始原卷练习或单题重练
       operationId: startPractice
-      description: 第 14 步实现 ORDERED。原卷按当前发布版本创建。错题重练固定到原题版本，建立独立练习。已归档课程或试卷返回 409。
+      description: 原卷仅取当前发布版本。ORDERED 保持原序，RANDOM 仅在创建时打乱，BY_TYPE 按 type 筛选后从 1 连续编号。无匹配题返回 422。WRONG_RETRY 留待第 20 步。已归档课程或试卷返回 409。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -3713,6 +3713,50 @@ paths:
         - 练习与判分
       summary: 记录续答题位
       operationId: updatePracticePosition
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionInput"
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Practice"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 练习与判分
+      summary: 记录续答题位（微信端使用，与 PATCH 共用练习修订号）
+      operationId: putPracticePosition
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"

@@ -13,7 +13,12 @@
   <view class="hint">{{summary}}</view>
   <block wx:if="{{!paper.archivedAt}}">
     <button wx:if="{{selected.id === paper.draftVersionId}}" class="primary" bindtap="publish" disabled="{{busy || !rows.length}}">发布供本人练习</button>
-    <button wx:elif="{{selected.id === paper.currentVersionId}}" class="primary" bindtap="start" disabled="{{busy}}">开始顺序练习</button>
+    <block wx:elif="{{selected.id === paper.currentVersionId}}">
+      <picker range="{{modes}}" value="{{mode}}" bindchange="chooseMode" disabled="{{busy}}">
+        <view class="choice">练习方式　{{modes[mode]}} ▾</view>
+      </picker>
+      <button class="primary" bindtap="start" disabled="{{busy || !rows.length}}">开始{{modes[mode]}}</button>
+    </block>
   </block>
   <view class="bar">
     <navigator class="link" wx:if="{{!paper.archivedAt && !busy && (selected.id === paper.draftVersionId || !paper.draftVersionId && selected.id === paper.currentVersionId)}}" url="/pages/paper-edit/index?id={{paper.id}}">{{paper.draftVersionId ? '编辑草稿' : '编辑为新版'}}</navigator>
@@ -22,7 +27,7 @@
   </view>
   <view wx:if="{{history.length}}" class="section">本卷练习</view>
   <navigator class="row" wx:for="{{history}}" wx:key="id" url="/pages/practice-session/index?id={{item.id}}">
-    <view>{{item.paperTitle}}<view class="hint">练习 #{{item.id}} · 已答 {{item.answeredCount}} / {{item.itemCount}}</view></view>
+    <view>{{item.paperTitle}}<view class="hint">{{item.status === 'SUBMITTED' ? '已交卷' : '继续练习'}} #{{item.id}} · 已答 {{item.answeredCount}} / {{item.itemCount}}</view></view>
   </navigator>
   <view class="section bar">题目与参考答案<text class="link" bindtap="revealAnswers">{{reveal ? '收起' : '展开预览'}}</text></view>
   <view class="hint">{{instructions}}</view>

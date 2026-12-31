@@ -1,3 +1,15 @@
-<view class="hero"><view class="kicker">刷题</view><view class="title">从一份复习卷开始</view></view>
-<view class="panel">打开可练习的试卷，开始顺序练习。<view class="hint">在试卷详情中查看已保存的作答。</view>
-<navigator class="quiet" open-type="switchTab" url="/pages/bank/index">去题库</navigator></view>
+<view class="hero"><view class="kicker">刷题</view><view class="title">继续练习</view></view>
+<account wx:if="{{!signed}}" />
+<block wx:else>
+  <view class="panel error" wx:if="{{error}}">{{error}}　<text class="link" bindtap="retry">重新读取</text></view>
+  <view class="panel" wx:if="{{!rows.length && !error && !busy}}">还没有进行中的练习，去题库选一份试卷。</view>
+  <navigator class="row" wx:for="{{rows}}" wx:key="id" url="/pages/practice-session/index?id={{item.id}}">
+    <view>{{item.paperTitle}} · {{modes[item.mode]}}
+      <view class="hint">#{{item.id}}　第 {{item.position}} / {{item.itemCount}} 题　云端已答 {{item.answeredCount}} 题</view>
+      <view class="tag" wx:if="{{item.pending || item.moving}}">{{item.pending}} 题待同步{{item.moving ? ' · 题位待同步' : ''}}</view>
+    </view>
+  </navigator>
+  <view class="hint" wx:if="{{busy}}">正在读取…</view>
+  <button class="quiet" wx:elif="{{next}}" bindtap="more">加载更多</button>
+</block>
+<navigator class="quiet" open-type="switchTab" url="/pages/bank/index">去题库</navigator>

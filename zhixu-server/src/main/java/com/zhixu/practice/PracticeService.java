@@ -6,11 +6,13 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.zhixu.common.web.PageQuery;
+import com.zhixu.common.web.Revision;
 import com.zhixu.course.AcademicSupport;
 import com.zhixu.course.CourseService;
 import com.zhixu.paper.PaperService;
@@ -105,23 +107,33 @@ public class PracticeService {
     }
 
     public Created<Practice> start(long owner, String key, JsonNode body) {
-        fields(body, "mode", "paperId");
-        if (!"ORDERED".equals(field(body, "mode", null, 16))) throw INVALID_CONTENT.failure();
+        String mode = field(body, "mode", null, 16);
+        boolean filter = "BY_TYPE".equals(mode);
+        if (filter) fields(body, "mode", "paperId", "type");
+        else fields(body, "mode", "paperId");
+        if (mode == null || !Set.of("ORDERED", "RANDOM", "BY_TYPE").contains(mode)) throw INVALID_CONTENT.failure();
+        String type = field(body, "type", null, 16);
+        if (filter && type == null) throw VALIDATION_ERROR.failure();
         long paper = id(field(body, "paperId", null, 19));
-        return support.create(owner, "startPractice", key, List.of("ORDERED", paper), () -> {
+        var input = filter ? List.of(mode, paper, type) : List.of(mode, paper);
+        return support.create(owner, "startPractice", key, input, () -> {
             var p = papers.get(owner, paper);
             papers.requireActive(owner, p);
             if (p.currentVersionId() == null) throw STATE_CONFLICT.failure();
             long version = id(p.currentVersionId());
             long practice = support.insert("""
-                    INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,'ORDERED')
-                    """, owner, id(p.courseId()), paper, version);
+                    INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,?)
+                    """, owner, id(p.courseId()), paper, version, mode);
+            // Window numbers are persisted once, including after filtering non-adjacent questions.
+            String order = "RANDOM".equals(mode) ? "RAND(), q.id" : "q.position";
             if (jdbc.update("""
                     INSERT INTO practice_item(user_id,practice_id,paper_id,paper_version_id,question_version_id,position)
-                    SELECT q.user_id,?,q.paper_id,q.paper_version_id,q.id,q.position FROM question_version q
+                    SELECT q.user_id,?,q.paper_id,q.paper_version_id,q.id,ROW_NUMBER() OVER (ORDER BY %s)
+                    FROM question_version q
                     JOIN paper_version v ON v.user_id=q.user_id AND v.paper_id=q.paper_id AND v.id=q.paper_version_id
                     WHERE q.user_id=? AND q.paper_id=? AND q.paper_version_id=? AND v.published_at IS NOT NULL
-                    """, practice, owner, paper, version) == 0) throw INVALID_CONTENT.failure();
+                      AND (? IS NULL OR q.question_type=?)
+                    """.formatted(order), practice, owner, paper, version, type, type) == 0) throw INVALID_CONTENT.failure();
             return practice;
         }, practice -> get(owner, practice));
     }
@@ -146,6 +158,21 @@ public class PracticeService {
                     q.autoRule() == null, payload == null ? null : json.readTree(payload), r.getLong("revision"));
         }, owner, practice);
         return new Detail(p, items);
+    }
+
+    public Practice position(long owner, long practice, String match, JsonNode body) {
+        support.lock(owner);
+        var p = get(owner, practice);
+        if (p.status() != Status.IN_PROGRESS) throw STATE_CONFLICT.failure();
+        Revision.requireMatch(match, p.revision());
+        fields(body, "position");
+        var value = body.path("position");
+        if (!value.isIntegralNumber() || !value.canConvertToInt()
+                || value.intValue() < 1 || value.intValue() > p.itemCount()) throw INVALID_CONTENT.failure();
+        if (value.intValue() == p.currentPosition()) return p;
+        jdbc.update("UPDATE practice SET current_position=?,revision=revision+1 WHERE user_id=? AND id=?",
+                value.intValue(), owner, practice);
+        return get(owner, practice);
     }
 
     public Saved save(long owner, long practice, long item, JsonNode body) {
