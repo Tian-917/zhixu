@@ -31,6 +31,7 @@ public enum ApiError {
     INVALID_FILE(422, "文件为空、已损坏或结构不完整，请重新导出"),
     ENCRYPTED_FILE(422, "暂不支持加密文件，请先解除密码保护"),
     STRUCTURE_LIMIT(422, "PDF 最多 30 页，DOCX 解压后最多 20 MiB，请拆分复杂文件"),
+    PARSE_CONFLICT(409, "当前任务无法重试或取消，请刷新状态"),
     UPLOAD_BUSY(409, "文件正在上传或校验，请稍后刷新"),
     UPLOAD_QUOTA(429, "每人限一份在途文件，24 小时最多上传 20 次，请先清理或稍后再试"),
     STORAGE_UNAVAILABLE(503, "私有存储暂不可用，请稍后重选或使用文本导入"),

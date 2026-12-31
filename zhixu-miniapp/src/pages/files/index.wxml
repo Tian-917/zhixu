@@ -1,13 +1,20 @@
 <view class="hero">
   <view class="kicker">个人题库 · 仅本人可见</view>
   <view class="title">导入试卷文件</view>
-  <view class="hint">仅上传有权使用的试卷。知序会保存原件用于生成校对稿，24 小时后过期，可提前删除。当前仅支持校验和排队，尚未开放解析。</view>
+  <view class="hint">仅上传有权使用的试卷。知序会保存原件用于生成校对稿，24 小时后过期，可提前删除。上传成功即可离开，稍后回到这里校对。扫描页、图片与公式请对照原件补全。</view>
 </view>
 <view class="panel" wx:if="{{current}}">
-  <view class="eyebrow">已校验 · 排队中 · 课程 #{{current.job.courseId}}</view>
+  <view class="eyebrow">{{jobLabel}} · 课程 #{{current.job.courseId}}</view>
   <view class="stem">{{current.file.originalName}}</view>
   <view class="hint">原件 #{{current.file.id}} · 任务 #{{current.job.id}}</view>
   <view class="hint">{{expires}} 到期（北京时间）</view>
+  <block wx:if="{{current.job.status === 'RUNNING' || current.job.status === 'QUEUED'}}">
+    <view class="hint">{{current.job.attempt ? '已尝试 ' + current.job.attempt + ' 次 · ' : ''}}{{current.job.progressPercent}}%</view>
+    <progress percent="{{current.job.progressPercent}}" activeColor="#176955" />
+  </block>
+  <view wx:if="{{current.job.failure}}" class="error">{{current.job.failure.message}}</view>
+  <button wx:if="{{current.job.failure && current.job.failure.retryable}}" class="primary" disabled="{{busy}}" bindtap="retryJob">重新解析</button>
+  <navigator wx:if="{{current.job.draftId}}" class="primary" url="/pages/paper-review/index?id={{current.job.draftId}}">打开校对稿</navigator>
   <button class="quiet" disabled="{{busy}}" bindtap="remove">取消任务并删除原件</button>
 </view>
 <view class="panel" wx:else>
@@ -29,6 +36,6 @@
 </view>
 <view class="error" wx:if="{{error}}">{{error}}</view>
 <view class="hint" wx:if="{{notice}}">{{notice}}</view>
-<button class="quiet" disabled="{{busy}}" bindtap="refresh">刷新原件状态</button>
+<button class="quiet" disabled="{{busy}}" bindtap="refresh">刷新任务状态</button>
 <navigator class="quiet" url="/pages/paper-import/index?courseId={{courseId}}">改用文本导入</navigator>
 <navigator wx:if="{{selected >= 0}}" class="quiet" url="/pages/paper-edit/index?courseId={{courseId}}">改用手录</navigator>

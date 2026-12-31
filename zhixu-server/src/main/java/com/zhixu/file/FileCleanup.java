@@ -53,6 +53,16 @@ public class FileCleanup {
         purge(id);
     }
 
+    // Caller holds the owner lock. Keep revocation atomic with the draft/paper transaction.
+    public void closeReview(long owner, long job, boolean confirmed) {
+        long file = jdbc.queryForObject("SELECT file_id FROM parse_job WHERE user_id=? AND id=?",
+                Long.class, owner, job);
+        if (confirmed && jdbc.update("""
+                UPDATE parse_job SET status='CONFIRMED' WHERE user_id=? AND id=? AND status='REVIEW'
+                """, owner, job) != 1) throw RESOURCE_GONE.failure();
+        mark(owner, file, confirmed ? "CONFIRMED" : "CANCELLED");
+    }
+
     private void mark(long owner, long id, String reason) {
         String state = jdbc.queryForList("""
                 SELECT status FROM stored_file WHERE user_id=? AND id=? FOR UPDATE
@@ -60,13 +70,13 @@ public class FileCleanup {
         if (state.equals("PURGED") || state.equals("PURGE_PENDING")) return;
         // A failed acknowledgement must not undo an already committed acceptance.
         if (!state.equals("UPLOADING") && !reason.equals("CANCELLED") && !reason.equals("DELETED")
-                && !reason.equals("EXPIRED")) return;
+                && !reason.equals("EXPIRED") && !reason.equals("CONFIRMED")) return;
         jdbc.update("""
                 UPDATE stored_file SET status='PURGE_PENDING',original_name='removed',purge_reason=?,
                     retry_at=UTC_TIMESTAMP(6) WHERE user_id=? AND id=?
                 """, reason, owner, id);
         jdbc.update("""
-                UPDATE parse_job SET status='CANCELLED',lease_token=NULL,lease_until=NULL
+                UPDATE parse_job SET status='CANCELLED',failure_code=NULL,lease_token=NULL,lease_until=NULL
                 WHERE user_id=? AND file_id=? AND status IN ('QUEUED','RUNNING','REVIEW','FAILED')
                 """, owner, id);
         jdbc.update("""
@@ -111,6 +121,7 @@ public class FileCleanup {
             try {
                 if (!row.state.equals("PURGE_PENDING")) {
                     tx.executeWithoutResult(status -> {
+                        jdbc.queryForList("SELECT id FROM app_user WHERE id=? FOR UPDATE", Long.class, row.owner);
                         if (!jdbc.queryForList("""
                                 SELECT id FROM stored_file WHERE id=? AND status=? AND expires_at<=UTC_TIMESTAMP(6)
                                 FOR UPDATE

@@ -23,7 +23,7 @@ class FileService {
     static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     record Metadata(String id, String originalName, String mediaType, long sizeBytes, String status, Instant expiresAt) {}
     record Job(String id, String fileId, String courseId, String status, int progressPercent, int attempt,
-               String draftId, String failure, Instant updatedAt) {}
+               String draftId, JobService.Failure failure, Instant updatedAt) {}
     record Accepted(Metadata file, Job job) {}
     record Result(Accepted value, boolean replay) {}
     record Original(Metadata file, UUID key) {}
@@ -34,10 +34,12 @@ class FileService {
     private final IdempotentCreation creation;
     private final FileCleanup cleanup;
     private final Optional<PrivateStorage> storage;
+    private final JobService jobs;
     private final Semaphore checks = new Semaphore(1);
 
     FileService(JdbcTemplate jdbc, TransactionTemplate tx, AcademicSupport support,
-                IdempotentCreation creation, FileCleanup cleanup, Optional<PrivateStorage> storage) {
+                IdempotentCreation creation, FileCleanup cleanup, Optional<PrivateStorage> storage, JobService jobs) {
+        this.jobs = jobs;
         this.jdbc = jdbc;
         this.tx = tx;
         this.support = support;
@@ -83,7 +85,8 @@ class FileService {
                     """, Long.class, owner, request).isEmpty()) throw RESOURCE_GONE.failure();
             if (jdbc.queryForObject("""
                     SELECT COUNT(CASE WHEN purge_reason IS NULL OR purge_reason<>'RATE_LIMITED' THEN 1 END)>=20
-                           OR COUNT(CASE WHEN status<>'PURGED' THEN 1 END)>0
+                           OR COUNT(CASE WHEN status IN ('UPLOADING','READY')
+                                OR (status='PURGE_PENDING' AND purge_attempts>0) THEN 1 END)>0
                     FROM stored_file WHERE user_id=? AND (created_at>UTC_TIMESTAMP(6)-INTERVAL 1 DAY OR status<>'PURGED')
                     """, Boolean.class, owner)) throw UPLOAD_QUOTA.failure();
             return support.insert("""
@@ -160,10 +163,6 @@ class FileService {
 
     private Accepted accepted(long owner, long id) {
         var file = lookup(owner, id).file();
-        return jdbc.query("""
-                SELECT * FROM parse_job WHERE user_id=? AND file_id=?
-                """, (r, i) -> new Accepted(file, new Job(r.getString("id"), file.id(), r.getString("course_id"),
-                r.getString("status"), r.getInt("progress_percent"), r.getInt("attempt"), null, null,
-                instant(r, "updated_at"))), owner, id).stream().findFirst().orElseThrow(RESOURCE_GONE::failure);
+        return new Accepted(file, jobs.byFile(owner, id));
     }
 }

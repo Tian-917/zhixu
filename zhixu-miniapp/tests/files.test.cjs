@@ -75,3 +75,25 @@ test('abort uses the same request key and ignores late completion', async () => 
   assert.equal(page.data.current, null)
   assert.match(page.data.notice, /已取消/)
 })
+
+test('polling backs off, stops when hidden and discards late responses', async t => {
+  setup()
+  const timers = []
+  t.mock.method(global, 'setTimeout', (fn, delay) => { timers.push({ fn, delay }); return timers.length })
+  t.mock.method(global, 'clearTimeout', () => {})
+  page.visible = true
+  const current = { file: { expiresAt: '2027-01-01T00:00:00Z' }, job: { id: '2', status: 'QUEUED' } }
+  session.request = async () => current
+  page.showCurrent(current)
+  assert.equal(timers[0].delay, 1000)
+  await timers[0].fn()
+  assert.equal(timers[1].delay, 2000)
+  let finish
+  session.request = () => new Promise(resolve => { finish = resolve })
+  const pending = timers[1].fn()
+  page.onHide()
+  finish(undefined)
+  await pending
+  assert.equal(page.data.current, current)
+  assert.equal(timers.length, 2)
+})

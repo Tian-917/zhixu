@@ -4,6 +4,7 @@ param(
     [string] $ScratchRoot = [IO.Path]::GetTempPath(),
     [int] $DbPort = 13306,
     [int] $HttpPort = 18080,
+    [switch] $ParserRestart,
     [switch] $Full
 )
 
@@ -106,6 +107,7 @@ password=$rootPassword
     $childEnvironment.ZHIXU_DB_URL = "jdbc:mysql://127.0.0.1:$DbPort/zhixu?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC"
     $childEnvironment.ZHIXU_DB_USER = 'zhixu'
     $childEnvironment.ZHIXU_DB_PASSWORD = $devPassword
+    if ($ParserRestart) { $childEnvironment.ZHIXU_FILES_ROOT = Join-Path $run 'private' }
     $java = Start-Process -FilePath 'java.exe' -Environment $childEnvironment -ArgumentList @(
         '-jar', 'zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar'
     ) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run 'server.log') `
@@ -129,6 +131,49 @@ password=$rootPassword
         SELECT version, success FROM zhixu_smoke.flyway_schema_history;
         SELECT COUNT(*) AS rows_after_rollback FROM zhixu_smoke.zhixu_bootstrap_probe;"
     Assert-ExitCode 'Migration history and rollback check'
+
+    if ($ParserRestart) {
+        # Seed only the isolated database initialized above, then kill this smoke server mid-claim.
+        function Invoke-ParserProbe([string] $sql) {
+            $result = & "$bin/mysql.exe" "--defaults-extra-file=$clientFile" --batch --skip-column-names --database=zhixu --execute=$sql
+            Assert-ExitCode 'Parser smoke SQL'
+            return $result
+        }
+        $key = [guid]::NewGuid().ToString()
+        $sample = Get-Item -LiteralPath 'experiments/exam-parser/samples/standard.docx'
+        Copy-Item -LiteralPath $sample.FullName -Destination (Join-Path $childEnvironment.ZHIXU_FILES_ROOT $key)
+        Invoke-ParserProbe "
+            SET time_zone='+00:00';
+            INSERT INTO app_user(appid,openid) VALUES('restart','synthetic');
+            INSERT INTO semester(user_id,name,first_monday,total_weeks) VALUES(1,'test','2027-03-01',18);
+            INSERT INTO course(user_id,semester_id,name) VALUES(1,1,'math');
+            INSERT INTO stored_file(user_id,object_key,original_name,media_type,size_bytes,status,expires_at)
+                VALUES(1,'$key','standard.docx','DOCX',$($sample.Length),'READY',UTC_TIMESTAMP()+INTERVAL 1 DAY);
+            INSERT INTO parse_job(user_id,course_id,file_id) VALUES(1,1,1);"
+        $state = "SELECT CONCAT(status,'/',attempt) FROM parse_job WHERE id=1"
+        $until = [DateTime]::UtcNow.AddSeconds(15)
+        while ((Invoke-ParserProbe $state) -ne 'RUNNING/1') {
+            if ([DateTime]::UtcNow -gt $until) { throw 'Initial claim not observed' }
+            Start-Sleep -Milliseconds 50
+        }
+        $java.Kill()
+        $java.WaitForExit()
+        Write-Host 'Stopped packaged server during RUNNING/1. Waiting for real lease expiry.'
+        $java = Start-Process -FilePath 'java.exe' -Environment $childEnvironment -ArgumentList @(
+            '-Xmx384m', '-jar', 'zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar'
+        ) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run 'restart.log') `
+            -RedirectStandardError (Join-Path $run 'restart.err.log')
+        $until = [DateTime]::UtcNow.AddSeconds(115)
+        do {
+            if ($java.HasExited -or [DateTime]::UtcNow -gt $until) { throw "Recovery failed. See $run" }
+            Start-Sleep -Seconds 1
+            $current = Invoke-ParserProbe $state
+        } until ($current -eq 'REVIEW/2')
+        $drafts = Invoke-ParserProbe "SELECT COUNT(*) FROM import_draft WHERE parse_job_id=1 AND JSON_LENGTH(candidates)=2"
+        if ($drafts -ne 1) { throw 'Expected a single recovered two-question draft' }
+        $java.Refresh()
+        Write-Host "Restart $current, drafts=$drafts, server peak working set MiB=$([Math]::Round($java.PeakWorkingSet64 / 1MB, 2))"
+    }
 } finally {
     if ($java -and -not $java.HasExited) {
         Stop-Process -Id $java.Id

@@ -201,3 +201,22 @@ C、cos(x)
 2. **伪造后缀与回收。** 复制上述 DOCX 样卷并把副本改名为 `fake.pdf`，保持内容不变。选中并上传，预期收到 415 FILE_TYPE 及格式不符提示，无新增任务。若已进入对象校验，检查[清理记录](model.md#第-16-步--私有原件与删除补偿)，应有 FILE_TYPE 回收原因，成功后为 PURGED。重选原样卷可以成功。另可用超过 5 MiB 的副本检查客户端在发请求前阻止上传。
 
 无真机时在知序根目录按[全量检查](checks.md)执行自动复验。编译后的页面、选择及上传适配器见 [files-http.cjs](../zhixu-miniapp/tests/files-http.cjs)，HTTP 拒绝、归属、配额和清理重试见 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)，合成加密、损坏及解压超限样本见 [DocumentCheckTest](../zhixu-server/src/test/java/com/zhixu/file/DocumentCheckTest.java)。
+
+## 第 17 步 · 解析任务复验
+
+在开发或隔离测试环境准备一门有效课程。使用仓库自编样卷，保持同一账号，确认原件未超出 24 小时有效期。
+
+1. **正常案例。** 将 [standard.docx](../experiments/exam-parser/samples/standard.docx) 发至测试聊天。从「题库 → 上传 PDF 或 DOCX · 管理原件」选择课程并上传。看到任务号后退出页面，再进入文件页。等待「打开校对稿」，应显示同一任务、两道选择题，第一题来源第 2–6 段，答案依次为 B、A。改标题并保存后再次打开，修改应保留。整卷预览并确认后题库只多一卷，原件停止访问。重复提交确认应返回同一试卷和首版 ID。
+2. **异常案例。** 上传 [mixed-scan.pdf](../experiments/exam-parser/samples/mixed-scan.pdf)。打开草稿应保留第一页的两题，提示第 2 页无可提取文字，答案不自动填入，未校对时不能确认。点「取消任务并删除原件」并确认，刷新后无活动任务，旧草稿不可访问。另用 [scan.pdf](../experiments/exam-parser/samples/scan.pdf) 可复验全扫描件提示改用文字版或手录，不产生空卷。
+
+### 自动复验
+
+在仓库根目录执行以下 PowerShell 7 命令。按本机安装位置调整 MySQL 路径与空闲端口。重启探针只终止脚本启动的测试服务，在临时空库用合成 DOCX 建立一条任务，观察首次领取后中断、重启、实际租约到期和第二次领取。预期输出 `REVIEW/2, drafts=1`。单独的测量脚本以 10 毫秒间隔读取 Windows 子进程峰值工作集，耗时含 JVM 冷启动，不含上传或排队。
+
+```powershell
+pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -ParserRestart -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13417 -HttpPort 18417
+pwsh -NoProfile -File scripts/measure-parser.ps1
+pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1
+```
+
+[文件页面联调](../zhixu-miniapp/tests/files-http.cjs) 用微信 API 适配器连接实际 HTTP 和 MySQL。生产 AppID、微信真机选文件及长时间低配负载另行验收。

@@ -44,6 +44,51 @@ class DocumentCheckTest {
         assertEquals(CORRUPT, inspect("PDF", Files.writeString(dir.resolve("bad"), "%PDF-1.7\n%%EOF")));
     }
 
+    @Test
+    void preservesMixedPagesWithoutGuessingAndRejectsScanAndExcessPages() throws Exception {
+        var mixed = DocumentParser.parse("PDF", SAMPLES.resolve("mixed-scan.pdf"));
+        assertEquals(2, mixed.candidates().size());
+        var row = mixed.candidates().get(0);
+        assertEquals("REVIEW", row.get("status"));
+        assertTrue(row.get("issues").toString().contains("第 2 页"));
+        assertNull(((com.zhixu.parser.TextParser.Input) row.get("question")).referenceAnswer());
+        assertEquals("SCAN_UNSUPPORTED", DocumentParser.parse("PDF", SAMPLES.resolve("scan.pdf")).failure());
+        assertEquals("STRUCTURE_LIMIT", DocumentParser.parse("PDF", pdf(31, null)).failure());
+        var standard = DocumentParser.parse("PDF", SAMPLES.resolve("standard.pdf"));
+        assertEquals(2, standard.candidates().size());
+        assertEquals("READY", standard.candidates().get(0).get("status"));
+    }
+
+    @Test
+    void readsTablesInBodyOrderAndWarnsAboutMath() throws Exception {
+        var file = dir.resolve("table.docx");
+        try (var doc = new org.apache.poi.xwpf.usermodel.XWPFDocument(); var out = Files.newOutputStream(file)) {
+            doc.createParagraph().createRun().setText("1. 哪个数是偶数？");
+            var row = doc.createTable(1, 2).getRow(0);
+            row.getCell(0).setText("A. 11");
+            row.getCell(1).setText("B. 12");
+            doc.createParagraph().createRun().setText("答案");
+            doc.createParagraph().createRun().setText("1. B");
+            doc.write(out);
+        }
+        var parsed = DocumentParser.parse("DOCX", file);
+        assertEquals("1. 哪个数是偶数？\nA. 11\nB. 12\n答案\n1. B", parsed.text());
+        var row = parsed.candidates().get(0);
+        assertEquals("REVIEW", row.get("status"));
+        assertEquals(3, ((Map<?, ?>) row.get("source")).get("lastParagraph"));
+        assertTrue(row.get("issues").toString().contains("表格"));
+        assertTrue(DocumentParser.parse("DOCX", SAMPLES.resolve("formula.docx"))
+                .candidates().get(0).get("issues").toString().contains("公式"));
+    }
+
+    @Test
+    void timeoutAndCancellationReapTheChild() throws Exception {
+        var command = command("--parse-upload", "DOCX", SAMPLES.resolve("standard.docx"));
+        assertEquals("TIMEOUT", ParseProcess.run(command, () -> true, java.time.Duration.ofMillis(1)).failure());
+        assertEquals("CANCELLED", ParseProcess.run(command, () -> false, java.time.Duration.ofSeconds(20)).failure());
+        assertTrue(ProcessHandle.current().children().noneMatch(ProcessHandle::isAlive));
+    }
+
     private Path archive(String name, byte[] contents) throws IOException {
         var path = dir.resolve("test.docx");
         try (var out = new ZipOutputStream(Files.newOutputStream(path))) {

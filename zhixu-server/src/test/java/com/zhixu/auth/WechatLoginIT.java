@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(WechatStub.class)
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "server.address=127.0.0.1", "zhixu.files.root=target/upload-it"})
+        "server.address=127.0.0.1", "zhixu.files.root=target/upload-it", "zhixu.parser.poll=PT1H"})
 @ExtendWith(OutputCaptureExtension.class)
 class WechatLoginIT {
     @Autowired WechatStub stub;
@@ -127,16 +127,21 @@ class WechatLoginIT {
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
         builder.environment().keySet().removeIf(name -> name.startsWith("ZHIXU_"));
         var client = builder.start();
+        var scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.scheduleWithFixedDelay(parser::runOnce, 0, 250, TimeUnit.MILLISECONDS);
         try {
             try (var input = client.getOutputStream()) {
                 var codes = String.join("\n", stub.code("client-a"), stub.code("client-a"), stub.code("client-b"));
                 input.write(codes.getBytes(StandardCharsets.UTF_8));
             }
-            assertTrue(client.waitFor(30, TimeUnit.SECONDS), "Client timed out");
+            assertTrue(client.waitFor(60, TimeUnit.SECONDS), "Client timed out");
             assertEquals(0, client.exitValue(), "Client HTTP assertions failed");
             assertEquals(2, count("SELECT COUNT(*) FROM app_user WHERE appid=?"));
         } finally {
             client.destroyForcibly();
+            scheduler.shutdownNow();
+            assertTrue(scheduler.awaitTermination(5, TimeUnit.SECONDS));
+            files.sweep();
         }
     }
 
@@ -146,6 +151,7 @@ class WechatLoginIT {
         return json.readTree(response.body());
     }
 
+    @Autowired com.zhixu.file.ParseWorker parser;
     @Autowired com.zhixu.file.FileCleanup files;
     @Autowired com.zhixu.file.PrivateStorage storage;
 
@@ -303,6 +309,89 @@ class WechatLoginIT {
         assertEquals("PURGED", jdbc.queryForObject("""
                 SELECT status FROM stored_file WHERE object_key=? AND purge_attempts=2
                 """, String.class, key.toString()));
+    }
+
+    @Test
+    void expiredLeaseRecoversOnceAndRunningDeletionFencesWrites() throws Exception {
+        var a = token("recover-job");
+        var b = token("other-job");
+        var course = examCourse(a);
+        var result = json.readTree(upload(a, course, "standard.pdf", sample("standard.pdf"), "recovery-test-0001").body());
+        var job = result.at("/job/id").asString();
+        var path = "/parse-jobs/" + job;
+        error(get(path, b), 404, "NOT_FOUND");
+        error(request("POST", path + "/cancel", b, null, null), 404, "NOT_FOUND");
+        jdbc.update("""
+                UPDATE parse_job SET status='RUNNING',attempt=1,lease_token=UUID_TO_BIN(UUID()),
+                    lease_until=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?
+                """, job);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(parser::runOnce);
+            var second = pool.submit(parser::runOnce);
+            first.get(20, TimeUnit.SECONDS);
+            second.get(20, TimeUnit.SECONDS);
+            var review = json.readTree(get(path, a).body());
+            assertEquals("REVIEW", review.path("status").asString(), review.toString());
+            assertEquals(2, review.path("attempt").intValue());
+            var draft = "/drafts/" + review.path("draftId").asString();
+            assertEquals(job, json.readTree(get("/parse-jobs?status=REVIEW", a).body()).at("/items/0/id").asString());
+            error(get(draft, b), 404, "NOT_FOUND");
+            assertEquals(200, request("PATCH", draft, a, "{\"title\":\"修改保留\"}", "\"1\"").statusCode());
+            jdbc.update("UPDATE parse_job SET status='QUEUED',available_at=UTC_TIMESTAMP(6) WHERE id=?", job);
+            parser.runOnce();
+            assertEquals(review.path("draftId"), json.readTree(get(path, a).body()).path("draftId"));
+            assertEquals("修改保留", json.readTree(get(draft, a).body()).path("title").asString());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM import_draft WHERE parse_job_id=?", Integer.class, job));
+            for (int i = 0; i < 2; i++)
+                assertEquals(200, request("POST", path + "/cancel", a, null, null).statusCode());
+            error(get(draft, a), 410, "RESOURCE_GONE");
+            files.sweep();
+
+            var next = json.readTree(upload(a, course, "standard.docx", sample("standard.docx"), "recovery-test-0002").body());
+            String running = next.at("/job/id").asString();
+            var processing = pool.submit(parser::runOnce);
+            waitRunning(running);
+            assertEquals(204, request("DELETE", "/files/" + next.at("/file/id").asString(), a, null, null).statusCode());
+            processing.get(5, TimeUnit.SECONDS);
+            assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM parse_job WHERE id=?", String.class, running));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM import_draft WHERE parse_job_id=?", Integer.class, running));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private void waitRunning(String id) throws Exception {
+        for (int i = 0; i < 200; i++) {
+            if ("RUNNING".equals(jdbc.queryForObject("SELECT status FROM parse_job WHERE id=?", String.class, id))) return;
+            Thread.sleep(10);
+        }
+        fail("Worker did not claim the job");
+    }
+
+    @Test
+    void failedJobRetryIsBoundedAndReplaySafe() throws Exception {
+        var a = token("retry-job");
+        var course = examCourse(a);
+        var data = json.readTree(upload(a, course, "scan.pdf", sample("scan.pdf"), "retry-parse-test-01").body());
+        var id = data.at("/job/id").asString();
+        String path = "/parse-jobs/" + id;
+        parser.runOnce();
+        assertEquals("SCAN_UNSUPPORTED", json.readTree(get(path, a).body()).at("/failure/code").asString());
+        error(request("POST", path + "/retry", a, null, "retry-parse-test-02"), 409, "PARSE_CONFLICT");
+        jdbc.update("UPDATE parse_job SET failure_code='TIMEOUT',attempt=2 WHERE id=?", id);
+        for (int i = 0; i < 2; i++)
+            assertEquals(200, request("POST", path + "/retry", a, null, "retry-parse-test-03").statusCode());
+        jdbc.update("""
+                UPDATE parse_job SET status='RUNNING',attempt=3,lease_token=UUID_TO_BIN(UUID()),
+                    lease_until=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?
+                """, id);
+        parser.runOnce();
+        var failed = json.readTree(get(path, a).body());
+        assertEquals("FAILED", failed.path("status").asString());
+        assertFalse(failed.at("/failure/retryable").asBoolean());
+        error(request("POST", path + "/retry", a, null, "retry-parse-test-04"), 409, "PARSE_CONFLICT");
+        assertEquals(204, request("DELETE", "/files/" + data.at("/file/id").asString(), a, null, null).statusCode());
     }
 
     private String examCourse(String token) throws Exception {
@@ -728,8 +817,30 @@ class WechatLoginIT {
         var practice = result.get("practice").get("id").asString();
         var item = result.get("items").get(0).get("id").asString();
         var answerPath = "/practices/" + practice + "/answers/" + item;
-        assertEquals(200, request("PUT", answerPath, token,
-                "{\"expectedRevision\":0,\"answer\":{\"value\":true}}", null).statusCode());
+        var accepted = json.readTree(upload(token, course, "load.docx", sample("standard.docx"), "answer-while-parsing").body());
+        String job = accepted.at("/job/id").asString();
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var parsing = pool.submit(parser::runOnce);
+            waitRunning(job);
+            var times = new ArrayList<Long>();
+            for (int i = 0; i < 20; i++) {
+                long start = System.nanoTime();
+                var response = request("PUT", answerPath, token,
+                        "{\"expectedRevision\":" + i + ",\"answer\":{\"value\":" + (i % 2 == 1) + "}}", null);
+                times.add(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+                assertEquals(200, response.statusCode());
+                assertEquals(i + 1, json.readTree(response.body()).path("answerRevision").intValue());
+            }
+            assertFalse(parsing.isDone());
+            times.sort(null);
+            System.out.println("answer-during-parse n=20 p95-ms=" + times.get(18) + " max-ms=" + times.get(19));
+            parsing.get(20, TimeUnit.SECONDS);
+            assertEquals("REVIEW", jdbc.queryForObject("SELECT status FROM parse_job WHERE id=?", String.class, job));
+            assertEquals(204, request("DELETE", "/files/" + accepted.at("/file/id").asString(), token, null, null).statusCode());
+        } finally {
+            pool.shutdownNow();
+        }
 
         // Step 19 owns submission and grading. Seed a completed attempt to check its historical joins.
         jdbc.update("UPDATE practice SET status='SUBMITTED' WHERE id=?", practice);

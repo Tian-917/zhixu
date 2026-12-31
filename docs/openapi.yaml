@@ -2361,6 +2361,7 @@ paths:
         - 文件与导入
       summary: 分页查询本人解析任务
       operationId: listParseJobs
+      description: 按任务 ID 倒序。原件过期且未确认的任务按 CANCELLED 显示。
       parameters:
         - name: status
           in: query
@@ -2400,6 +2401,7 @@ paths:
         - 文件与导入
       summary: 读取解析进度和失败原因
       operationId: getParseJob
+      description: 排队与解析中请按 1 至 12 秒指数退避轮询。REVIEW 通过 draftId 校对，确认后原件停止访问。
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -2430,7 +2432,7 @@ paths:
         - 文件与导入
       summary: 重试可恢复的解析任务
       operationId: retryParseJob
-      description: 同一任务重新排队。过期原件应重新上传，扫描件应改用文字版或手录。
+      description: 同一任务重新排队，单任务累计最多领取 3 次。仅 retryable 为真时可重试。过期原件应重新上传，扫描件应改用文字版或手录。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/RequestKey"
@@ -2464,7 +2466,7 @@ paths:
         - 文件与导入
       summary: 取消解析并撤销剩余写入
       operationId: cancelParseJob
-      description: 待校对任务取消后同步作废对应草稿。已确认任务返回 409。
+      description: 取消将撤销原件访问并安排清理，待校对任务同步作废对应草稿。已确认任务返回 409。
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -2494,7 +2496,7 @@ paths:
       tags:
         - 文件与导入
       summary: 分页查询导入草稿
-      description: 当前支持文本来源，按 ID 倒序返回本人未过期且未删除的草稿。
+      description: 支持文本与文件来源，按 ID 倒序返回本人未过期且未删除的草稿。
       operationId: listImportDrafts
       parameters:
         - $ref: "#/components/parameters/CourseId"

@@ -14,7 +14,8 @@ C、cos(x)
 3. 正确`
 
 interface Location {
-  kind: 'TEXT', section: string | null, originalNumber: string | null, firstLine: number, lastLine: number
+  firstPage?: number, lastPage?: number, firstParagraph?: number, lastParagraph?: number,
+  kind: 'TEXT' | 'PDF' | 'DOCX', section: string | null, originalNumber: string | null, firstLine: number, lastLine: number
 }
 type Input = Omit<Question, 'position' | 'source'> & Partial<Pick<Question, 'position' | 'source'>>
 export interface Candidate {
@@ -22,6 +23,7 @@ export interface Candidate {
   source: Location, answerSource: Location | null, issues: string[]
 }
 export interface Summary {
+  sourceType: 'TEXT' | 'FILE', parseJobId: string | null,
   id: string, title: string, courseId: string, status: 'REVIEW' | 'CONFIRMED', revision: number,
   paperId: string | null, expiresAt: string | null
 }
@@ -66,5 +68,7 @@ export function merge(a: Row, b: Row): Row {
   merged.q.explanation = [a.q.explanation, b.q.explanation].filter(Boolean).join('\n')
   merged.source = { ...a.source, firstLine: Math.min(a.source.firstLine, b.source.firstLine),
     lastLine: Math.max(a.source.lastLine, b.source.lastLine) }
+  if (a.source.kind === 'PDF') merged.source.lastPage = b.source.lastPage
+  if (a.source.kind === 'DOCX') merged.source.lastParagraph = b.source.lastParagraph
   return merged
 }

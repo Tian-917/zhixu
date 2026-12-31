@@ -16,19 +16,23 @@ import static com.zhixu.common.web.ApiError.*;
 public enum DocumentCheck {
     OK, TYPE, CORRUPT, ENCRYPTED, LIMIT;
 
-    static void isolated(Path path, String type) throws IOException {
+    static ProcessBuilder command(String mode, String type, Path path) {
         String cp = System.getProperty("java.class.path");
         var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Xmx80m", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1");
+                "-Xmx80m", "-XX:MaxDirectMemorySize=16m", "-XX:MaxMetaspaceSize=64m",
+                "-XX:ReservedCodeCacheSize=32m", "-Xss512k", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1");
         if (DocumentCheck.class.getResource("DocumentCheck.class").getProtocol().equals("jar")) {
             builder.command().addAll(java.util.List.of("-jar", cp));
         } else {
             builder.command().addAll(java.util.List.of("-cp", cp, "com.zhixu.ZhixuApplication"));
         }
-        builder.command().addAll(java.util.List.of("--check-upload", type, path.toString()));
+        builder.command().addAll(java.util.List.of(mode, type, path.toString()));
         builder.environment().keySet().removeIf(k -> !k.matches("(?i)PATH|SYSTEMROOT|TMP|TEMP|LANG"));
-        Process process = builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        return builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+    }
+
+    static void isolated(Path path, String type) throws IOException {
+        Process process = command("--check-upload", type, path).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         try {
             if (!process.waitFor(12, TimeUnit.SECONDS)) throw STRUCTURE_LIMIT.failure();
             int code = process.exitValue() - 40;

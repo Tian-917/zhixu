@@ -97,6 +97,14 @@ final class LocalPrivateStorage implements PrivateStorage {
     }
 
     @Override
+    public DocumentParser.Result parse(UUID key, String type, java.util.function.BooleanSupplier active,
+                                       java.time.Duration timeout) throws IOException, InterruptedException {
+        var file = path(key);
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+        return ParseProcess.run(DocumentCheck.command("--parse-upload", type, file), active, timeout);
+    }
+
+    @Override
     public InputStream open(UUID key) throws IOException {
         return Files.newInputStream(path(key), LinkOption.NOFOLLOW_LINKS);
     }

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
-const { list } = require('../dist/api/academic')
+const { list, change } = require('../dist/api/academic')
 
 exports.exercise = async session => {
   const filePath = path.join(__dirname, '../../experiments/exam-parser/samples/standard.docx')
@@ -33,9 +33,32 @@ exports.exercise = async session => {
   assert.equal(original.job.courseId, courseId)
   assert.equal(original.file.originalName, selected.name)
   assert.equal(original.job.status, 'QUEUED')
+  page.onUnload()
+  delete require.cache[require.resolve('../dist/pages/files/index')]
+  require('../dist/pages/files/index')
+  page.setData = data => Object.assign(page.data, data)
+  page.onLoad({})
+  await page.onShow()
+  assert.equal(page.data.current.job.id, original.job.id)
+  for (let i = 0; i < 160 && page.data.current.job.status !== 'REVIEW'; i++)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  page.onHide()
+  const job = page.data.current.job
+  assert.equal(job.status, 'REVIEW')
+  const draft = '/drafts/' + job.draftId
+  const preview = await session.request(draft)
+  assert.equal(preview.parseJobId, job.id)
+  assert.equal(preview.candidates[0].source.firstParagraph, 2)
+  assert.deepEqual(preview.candidates[0].question.referenceAnswer.optionKeys, ['B'])
+  const saved = await change(draft, 'PUT', { candidates: preview.candidates }, preview.revision)
+  const before = (await list('/papers')).length
+  const receipts = await Promise.all(Array.from({ length: 4 }, () =>
+    change(draft + '/confirm', 'POST', undefined, saved.revision)))
+  assert.ok(receipts.every(r => r.paperId === receipts[0].paperId))
+  assert.equal((await list('/papers')).length, before + 1)
+  assert.equal((await session.request('/parse-jobs/' + job.id)).status, 'CONFIRMED')
+  await assert.rejects(session.request('/parse-jobs/' + job.id + '/cancel', 'POST'), { status: 409 })
   await page.refresh()
-  assert.deepEqual(page.data.current, original)
-  await page.remove()
   assert.equal(page.data.current, null)
   await assert.rejects(session.request('/files/' + original.file.id), { status: 410 })
 
@@ -49,6 +72,8 @@ exports.exercise = async session => {
   await cancel(key + '-late')
   await assert.rejects(session.request('/files/' + late.file.id), { status: 410 })
   return async () => {
+    await assert.rejects(session.request('/parse-jobs/' + job.id), { status: 404 })
+    await assert.rejects(session.request(draft), { status: 404 })
     await assert.rejects(session.request('/files/' + original.file.id), { status: 404 })
     await assert.rejects(session.request('/files/' + late.file.id, 'DELETE'), { status: 404 })
   }

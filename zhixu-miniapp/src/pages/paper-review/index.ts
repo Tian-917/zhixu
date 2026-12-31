@@ -49,6 +49,8 @@ Page({
       excluded: row?.status === 'EXCLUDED', needsReview: row?.status === 'REVIEW',
       status: row ? labels[row.status] : '', reason: row?.issues.join(' · ') || '',
       location: range ? [range.section, range.originalNumber && '原题 ' + range.originalNumber,
+        range.kind === 'PDF' && '第 ' + range.firstPage + '–' + range.lastPage + ' 页',
+        range.kind === 'DOCX' && '第 ' + range.firstParagraph + '–' + range.lastParagraph + ' 段',
         '第 ' + range.firstLine + '–' + range.lastLine + ' 行'].filter(Boolean).join(' · ') : '',
       source: range ? excerpt(this.lines, range) : '',
       answer: answer ? '答案第 ' + answer.firstLine + ' 行 · ' + excerpt(this.lines, answer) : '',

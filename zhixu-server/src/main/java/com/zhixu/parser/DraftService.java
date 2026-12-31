@@ -10,6 +10,7 @@ import com.zhixu.common.web.PageQuery;
 import com.zhixu.common.web.Revision;
 import com.zhixu.course.AcademicSupport;
 import com.zhixu.course.CourseService;
+import com.zhixu.file.FileCleanup;
 import com.zhixu.paper.PaperService;
 import com.zhixu.question.Question;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,8 +40,10 @@ public class DraftService {
     private final CourseService courses;
     private final PaperService papers;
     private final JsonMapper json;
+    private final FileCleanup files;
 
-    DraftService(JdbcTemplate jdbc, AcademicSupport support, CourseService courses, PaperService papers, JsonMapper json) {
+    DraftService(JdbcTemplate jdbc, AcademicSupport support, CourseService courses, PaperService papers, JsonMapper json, FileCleanup files) {
+        this.files = files;
         this.jdbc = jdbc;
         this.support = support;
         this.courses = courses;
@@ -53,8 +56,8 @@ public class DraftService {
         var args = new ArrayList<Object>();
         args.add(owner);
         String sql = """
-                SELECT id,course_id,source_type,title,status,revision,paper_id,expires_at FROM import_draft
-                WHERE user_id=? AND source_type='TEXT' AND status<>'REMOVED'
+                SELECT id,course_id,parse_job_id,source_type,title,status,revision,paper_id,expires_at FROM import_draft
+                WHERE user_id=? AND status<>'REMOVED'
                   AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(6))
                 """;
         if (course != null) {
@@ -72,7 +75,7 @@ public class DraftService {
         }
         args.add(page.fetchSize());
         return page.page(jdbc.query(sql + " ORDER BY id DESC LIMIT ?", (r, i) ->
-                new Summary(r.getString("id"), r.getString("course_id"), null, r.getString("source_type"),
+                new Summary(r.getString("id"), r.getString("course_id"), r.getString("parse_job_id"), r.getString("source_type"),
                         r.getString("title"), r.getString("status"), r.getLong("revision"), r.getString("paper_id"),
                         instant(r, "expires_at")), args.toArray()), item -> cursor.encode(item.id()));
     }
@@ -101,11 +104,11 @@ public class DraftService {
         if (lock) support.lock(owner);
         return jdbc.query("""
                 SELECT *, expires_at<=UTC_TIMESTAMP(6) expired FROM import_draft
-                WHERE user_id=? AND id=? AND source_type='TEXT'
+                WHERE user_id=? AND id=?
                 """ + (lock ? " FOR UPDATE" : ""), (r, i) -> {
             if (r.getBoolean("expired") || "REMOVED".equals(r.getString("status"))) throw RESOURCE_GONE.failure();
             var rows = r.getString("candidates");
-            return new Draft(r.getString("id"), r.getString("course_id"), null, r.getString("source_type"),
+            return new Draft(r.getString("id"), r.getString("course_id"), r.getString("parse_job_id"), r.getString("source_type"),
                     r.getString("title"), r.getString("status"), r.getLong("revision"), r.getString("paper_id"),
                     instant(r, "expires_at"), r.getString("source_excerpt"),
                     rows == null ? json.createArrayNode() : json.readTree(rows));
@@ -125,21 +128,30 @@ public class DraftService {
         var title = field(body, "title", current.title(), 160);
         if (title == null) throw VALIDATION_ERROR.failure();
         var rows = body.has("candidates") ? body.get("candidates") : current.candidates();
-        validate(rows, current.sourceExcerpt(), false);
+        validate(rows, current, false);
         jdbc.update("""
                 UPDATE import_draft SET title=?,candidates=?,revision=revision+1 WHERE user_id=? AND id=?
                 """, title, json.writeValueAsString(rows), owner, draft);
         return get(owner, draft);
     }
 
-    private static void location(JsonNode source, int lines) {
-        fields(source, "kind", "section", "originalNumber", "firstLine", "lastLine");
-        if (!source.path("kind").asString("").equals("TEXT") || !source.has("section") || !source.has("originalNumber"))
+    private static void location(JsonNode source, int lines, String kind) {
+        if (kind.equals("TEXT")) fields(source, "kind", "section", "originalNumber", "firstLine", "lastLine");
+        else {
+            String unit = kind.equals("PDF") ? "Page" : "Paragraph";
+            fields(source, "kind", "section", "originalNumber", "firstLine", "lastLine", "first" + unit, "last" + unit);
+            bounds(source, unit, kind.equals("PDF") ? 30 : 200000);
+        }
+        if (!source.path("kind").asString("").equals(kind) || !source.has("section") || !source.has("originalNumber"))
             throw INVALID_CONTENT.failure();
         field(source, "section", null, 160);
         field(source, "originalNumber", null, 60);
+        bounds(source, "Line", lines);
+    }
+
+    private static void bounds(JsonNode source, String unit, int lines) {
         int min = 1;
-        for (String bound : List.of("firstLine", "lastLine")) {
+        for (String bound : List.of("first" + unit, "last" + unit)) {
             var n = source.path(bound);
             if (!n.isIntegralNumber() || !n.canConvertToInt() || n.intValue() < min || n.intValue() > lines)
                 throw INVALID_CONTENT.failure();
@@ -148,7 +160,11 @@ public class DraftService {
     }
 
     // A non-question fragment may remain in the draft. Only reviewed questions can enter the paper.
-    private List<Question> validate(JsonNode rows, String text, boolean confirming) {
+    private List<Question> validate(JsonNode rows, Draft draft, boolean confirming) {
+        String text = draft.sourceExcerpt();
+        String kind = draft.parseJobId() == null ? "TEXT" : jdbc.queryForObject("""
+                SELECT f.media_type FROM parse_job j JOIN stored_file f ON f.id=j.file_id WHERE j.id=?
+                """, String.class, id(draft.parseJobId()));
         if (!rows.isArray() || rows.size() > 500) throw INVALID_CONTENT.failure();
         int lines = text.split("\\R", -1).length;
         var keys = new HashSet<String>();
@@ -167,9 +183,9 @@ public class DraftService {
                     throw INVALID_CONTENT.failure();
             var source = row.path("source");
             var answer = row.get("answerSource");
-            location(source, lines);
+            location(source, lines, kind);
             if (!answer.isNull()) {
-                location(answer, lines);
+                location(answer, lines, kind);
                 if (!source.get("originalNumber").equals(answer.get("originalNumber"))
                         || !source.get("section").equals(answer.get("section"))) throw INVALID_CONTENT.failure();
             }
@@ -199,7 +215,11 @@ public class DraftService {
     }
 
     public void remove(long owner, long draft, String tag) {
-        editable(owner, draft, tag);
+        var current = editable(owner, draft, tag);
+        if (current.parseJobId() != null) {
+            files.closeReview(owner, id(current.parseJobId()), false);
+            return;
+        }
         jdbc.update("""
                 UPDATE import_draft SET status='REMOVED',source_excerpt=NULL,candidates=NULL,expires_at=NULL,
                     revision=revision+1 WHERE user_id=? AND id=?
@@ -212,12 +232,13 @@ public class DraftService {
         // A lost response may be retried with the old ETag even after a later paper revision.
         if (paper == null) {
             Revision.requireMatch(tag, current.revision());
-            var items = validate(current.candidates(), current.sourceExcerpt(), true);
+            var items = validate(current.candidates(), current, true);
             paper = Long.toString(papers.importPaper(owner, id(current.courseId()), current.title(), items));
             if (jdbc.update("""
                     UPDATE import_draft SET status='CONFIRMED',paper_id=?,source_excerpt=NULL,candidates=NULL,
                         expires_at=NULL,revision=revision+1 WHERE user_id=? AND id=? AND status='REVIEW'
                     """, paper, owner, draft) != 1) throw VERSION_CONFLICT.failure();
+            if (current.parseJobId() != null) files.closeReview(owner, id(current.parseJobId()), true);
         }
         String version = jdbc.queryForObject("""
                 SELECT id FROM paper_version WHERE user_id=? AND paper_id=? AND version_no=1 AND published_at IS NOT NULL

@@ -3,6 +3,9 @@ import { confirmRemoval, feedback, list } from '../../api/academic'
 import { Course, FileAccepted } from '../../api/contracts'
 import { ApiError, Upload } from '../../api/http'
 
+const labels = { QUEUED: '排队中', RUNNING: '解析中', REVIEW: '待校对', FAILED: '解析失败',
+  CANCELLED: '已取消', CONFIRMED: '已确认' }
+
 const messages: Record<string, string> = {
   FILE_TOO_LARGE: '每份文件不能超过 5 MiB',
   FILE_TYPE: '仅支持 PDF 或 DOCX，请检查后缀与实际格式是否一致',
@@ -10,6 +13,7 @@ const messages: Record<string, string> = {
   INVALID_FILE: '文件为空、已损坏或结构不完整，请重新导出',
   STRUCTURE_LIMIT: '文件过于复杂，请拆分。PDF 最多 30 页，DOCX 解压后最多 20 MiB',
   UPLOAD_QUOTA: '每人限一份在途文件，24 小时最多上传 20 次，请刷新状态或稍后再试',
+  PARSE_CONFLICT: '任务状态已变化，请刷新查看结果',
   UPLOAD_BUSY: '文件正在上传或校验，请稍后刷新',
   RESOURCE_GONE: '原件已过期或清理，请刷新后重选',
   STORAGE_UNAVAILABLE: '私有存储暂不可用，请稍后重选或改用文本导入',
@@ -28,7 +32,7 @@ type Attempt = Upload & { check: () => void, task?: WechatMiniprogram.UploadTask
 Page({
   data: {
     names: [] as string[], selected: -1, courseId: '', busy: false, uploading: false, progress: 0,
-    current: null as FileAccepted | null, expires: '', error: '', notice: '', retry: false,
+    jobLabel: '', current: null as FileAccepted | null, expires: '', error: '', notice: '', retry: false,
   },
   courses: [] as Course[],
   attempt: undefined as Attempt | undefined,
@@ -36,15 +40,66 @@ Page({
   onLoad(query: Record<string, string | undefined>) {
     this.setData({ courseId: query.courseId || '' })
   },
-  onShow() { if (!this.data.busy) return this.refresh() },
+  visible: false,
+  delay: 1000,
+  generation: 0,
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  onShow() {
+    this.visible = true
+    if (!this.data.busy) return this.refresh()
+  },
+  onHide() {
+    this.visible = false
+    this.stopPolling()
+  },
+  stopPolling() {
+    this.generation++
+    if (this.timer !== undefined) clearTimeout(this.timer)
+    this.timer = undefined
+  },
+  schedule() {
+    this.stopPolling()
+    const current = this.data.current
+    if (!this.visible || !current || !['QUEUED', 'RUNNING'].includes(current.job.status)) return
+    const generation = this.generation
+    this.timer = setTimeout(async () => {
+      this.delay = Math.min(12000, this.delay * 2)
+      try {
+        const next = await session.request<FileAccepted | undefined>('/files/current')
+        if (this.generation !== generation) return
+        this.setData({ error: '' })
+        this.showCurrent(next)
+      } catch (error) {
+        if (this.generation !== generation) return
+        this.setData({ error: message(error) })
+        this.schedule()
+      }
+    }, this.delay)
+  },
+  async retryJob() {
+    const job = this.data.current?.job
+    if (this.data.busy || !job?.failure?.retryable) return
+    this.setData({ busy: true, error: '' })
+    try {
+      await session.request('/parse-jobs/' + job.id + '/retry', 'POST', undefined,
+        { 'Idempotency-Key': 'retry-parse-' + job.id + '-attempt-' + job.attempt })
+    } catch (error) {
+      this.setData({ error: message(error) })
+      return
+    } finally { this.setData({ busy: false }) }
+    await this.refresh()
+  },
   onUnload() {
+    this.onHide()
     this.closed = true
     if (this.data.uploading) void this.cancel()
   },
   showCurrent(current?: FileAccepted) {
     const expires = current ? new Date(Date.parse(current.file.expiresAt) + 8 * 3600000)
       .toISOString().slice(0, 16).replace('T', ' ') : ''
-    this.setData({ current: current || null, expires })
+    if (this.data.current?.job.status !== current?.job.status) this.delay = 1000
+    this.setData({ current: current || null, expires, jobLabel: current ? labels[current.job.status] : '' })
+    this.schedule()
     if (current) this.clearRetry()
   },
   clearRetry() {
@@ -53,6 +108,7 @@ Page({
   },
   async refresh() {
     if (this.data.busy) return
+    this.stopPolling()
     this.courses = []
     this.setData({ busy: true, error: '', notice: '', current: null, names: [], selected: -1 })
     try {
@@ -152,6 +208,7 @@ Page({
   },
   async remove() {
     if (this.data.busy || !this.data.current) return
+    this.stopPolling()
     const { id } = this.data.current.file
     this.setData({ busy: true, error: '', notice: '' })
     try {
@@ -162,6 +219,6 @@ Page({
       this.showCurrent()
       this.setData({ notice: '已取消任务，原件已停止访问并安排清理' })
     } catch (error) { this.setData({ error: message(error) }) }
-    finally { this.setData({ busy: false }) }
+    finally { this.setData({ busy: false }); this.schedule() }
   },
 })

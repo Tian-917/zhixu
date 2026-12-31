@@ -309,3 +309,39 @@
 
 - 微信选文件、上传、中止、网络和隐私相关六份官方文档已核对。当前项目为 `touristappid`，构建未提供服务域名，未检测到可用于验收的真机。微信换码使用测试替身。知序 AppID、服务端私有配置、体验成员、隐私声明、类目和 HTTPS 合法域名就绪后，按复验清单验证 iOS 与 Android 的真实授权、拒绝、弱网与双账号。
 - 本地私有存储仅在 dev/test 的 Servlet 环境启用，生产未接入私有存储时上传返回 503。待验证生产桶禁公共访问、Windows 目录权限、受限进程与磁盘容量。特殊 OOXML 格式可能需重新导出。当前完成至校验和排队，第 17 步实现 PDF、DOCX 任务领取、租约、超时重试、解析草稿、人工校对及确认后原件清理。
+
+## 第 17 步 · PDF、DOCX 解析任务 · 2026-12-31
+
+### 已完成与修改文件
+
+- 真正的知序独立仓库在 `D:/ZhiXu/.local/知序`，开始时工作树干净，本地 main 与远端均为 `45a4efb`。仓库未收录 zhixu-docs，已对照本机同名目录下两份指南、桌面版和本库进度。先在同版本本地副本测试，再检查并应用补丁到原独立检出。未修改外层校园一站工程。
+- [后端文件包](../zhixu-server/src/main/java/com/zhixu/file/) 新增 DocumentParser、ParseProcess、ParseWorker、JobService 和 JobController。更新 DocumentCheck、PrivateStorage、LocalPrivateStorage、FileService、FileCleanup、ZhixuApplication、ApiError、parser/DraftService、pom.xml 及 dependencies.lock。复用 V2、V4 的表、约束与索引，无新迁移。一个 Spring Boot 入口和一个部署 JAR，PDFBox 3.0.7 和 POI 5.5.1 在限时限内存子进程中提取文字并复用第 15 步拆题。
+- MySQL 原子领取，单线程调度，75 秒租约、60 秒解析时限、首次进程异常间隔 5 秒自动重排，累计最多领取 3 次。本人可查、可取消，超时或可恢复失败可按键重试。原件失效或租约撤销后拒绝迟到结果。草稿与原件同到期，重放保留人工修订，确认与发布、清除正文、登记原件清理同事务。已登记且尚未尝试物理清理的原件释放在途名额，删除失败仍占名额。
+- [小程序](../zhixu-miniapp/src/) 更新 api/draft.ts、pages/files/index.ts、index.wxml 和 pages/paper-review/index.ts。回到文件页读取服务器当前任务，按 1–12 秒退避轮询，隐藏页面停止轮询，支持失败提示、重试、打开校对稿、查看 PDF 页码和 DOCX 段落位置。
+- 测试更新 [DocumentCheckTest](../zhixu-server/src/test/java/com/zhixu/file/DocumentCheckTest.java)、[WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)、[files.test.cjs](../zhixu-miniapp/tests/files.test.cjs) 及 [files-http.cjs](../zhixu-miniapp/tests/files-http.cjs)。更新 [smoke-windows.ps1](../scripts/smoke-windows.ps1)，新增 [measure-parser.ps1](../scripts/measure-parser.ps1)。同步 [OpenAPI](openapi.yaml)、[页面](pages.md)、[数据模型](model.md#第-17-步--文件解析与校对)、[正常与异常复现步骤](miniapp.md#第-17-步--解析任务复验) 和本文件。
+
+### 测试与回归证据
+
+- 在 Windows、Java 17、MySQL 8.4.13.1 上运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -ParserRestart -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step06-tools -DbPort 13417 -HttpPort 18417`。客户端 34、Java 单元及 MVC 33、集成 29、既有样卷 15，共 111 项通过，零跳过。严格 TypeScript、依赖锁、生产配置及契约校验通过，59 条路径、94 个操作。两套空库 V1–V4 迁移成功，回滚探针 0 行。另运行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1`，编译 24 份 WXML/WXS 与 7 份 WXSS。
+- 正常案例经编译后文件页面、微信 API 测试适配器、回环 HTTP 与隔离 MySQL 验证。上传 standard.docx 后销毁并重新创建页面，恢复同一任务，读取两题草稿，四路确认只新增一卷，原件读取 410。异常案例 mixed-scan.pdf 保留两题并提示第 2 页，停止自动填充。纯扫描件拒绝，30 页通过预检、31 页拒绝，DOCX 表格按行逐格读取，公式进入人工校对。
+- 超时用 1 毫秒限时验证实际子进程终止，取消后无存活子进程。数据库集成测试覆盖并发领取、租约过期恢复、重试键重放、耗尽终止、删除运行中任务、取消待校对稿、跨账号拒绝、重放保留人工修改。真实服务重启结果见下。登录隔离、课程课表、待办、考试、手录、文本导入、答题保存和历史版本回归通过。
+- 单解析线程被 DOCX 占用时，现有普通答题接口连续 20 次 HTTP 写入全部 200，修订号逐次递增，P95 14 毫秒、最大 17 毫秒。该组为单机短时功能验证，未覆盖 10 用户 15 分钟容量压测。
+- 运行 `pwsh -NoProfile -File scripts/measure-parser.ps1`，打包 JAR 每份自编样卷单独冷启动一次，按 10 毫秒间隔读取 Windows PeakWorkingSet64。下表不含上传、排队和数据库。两轮本机测试所见最高值为 109.97 MiB，以下为原独立检出的复测结果。
+
+| 样卷 | 子进程耗时（毫秒） | 峰值工作集（MiB） |
+| --- | ---: | ---: |
+| standard.pdf | 1932 | 97.70 |
+| mixed-scan.pdf | 1773 | 95.20 |
+| scan.pdf | 1437 | 92.17 |
+| standard.docx | 1725 | 108.97 |
+| formula.docx | 1971 | 105.82 |
+
+重启实测中，脚本在首个打包服务领取合成 DOCX、状态为 RUNNING/1 时强制结束该服务。用同一 JAR、同一临时 MySQL 和私有目录重启，等待 75 秒租约自然失效。第二次领取后输出 `Restart REVIEW/2, drafts=1`，唯一草稿含两题。重启后服务主进程以 `-Xmx384m` 启动，峰值工作集 336.98 MiB。主进程与解析进程分别测量，不能相加作为整机同时峰值。
+
+本机证据保存在 `.local/step17-final.log`、`.local/step17-peaks.log`、`.local/mini-compiler/` 及 Maven 测试报告中。集成测试上传目录剩余 0 个文件，回归日志未命中样卷正文标记、测试上传名或 PDF 签名。临时数据库和日志未提交。
+
+### 待实测、阻塞与下一步
+
+- 仅使用合成文件，微信换码和客户端平台能力使用测试替身。仍为游客 AppID，尚未验收真实微信授权、弱网、iOS 和 Android 真机切后台。生产私有存储未接入时上传仍返回 503。待验证专用 AppID、合法 HTTPS 域名与私有存储权限。
+- 不做 OCR，复杂图形、公式、表格和多栏排版需人工核对。80 MiB 为 Java 堆限制，另限制直接内存、元空间和代码缓存。子进程与主应用同系统账号，无独立操作系统权限沙箱。第 24 步在目标 2 核 2 GB 环境验证整机峰值、并发上传预检、长时间答题和备份竞争。
+- 下一步第 18 步「刷题、答题卡与续答」，基于已发布的不可变版本完善题序、单题暂存、离线恢复和冲突处理。
