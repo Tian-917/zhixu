@@ -55,6 +55,11 @@ class WrongOccurrences {
                     """, remaining.count(), remaining.last(), owner, wrong);
             return;
         }
+        discard(owner, wrong);
+    }
+
+    void discard(long owner, long wrong) {
+        jdbc.update("DELETE FROM wrong_occurrence WHERE user_id=? AND wrong_item_id=?", owner, wrong);
         for (String table : new String[]{"todo_series", "todo"}) {
             jdbc.update("UPDATE " + table + " SET wrong_item_id=NULL,revision=revision+1 WHERE user_id=? AND wrong_item_id=?",
                     owner, wrong);

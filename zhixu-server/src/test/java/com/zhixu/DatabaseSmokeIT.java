@@ -227,6 +227,21 @@ class DatabaseSmokeIT {
                 UNION ALL
                 SELECT 2000 + n, 102, 122, '另一账号试卷', '2027-03-04 12:30:00' FROM seq
                 """);
+        jdbc.update("""
+                INSERT INTO question_version (id,user_id,paper_id,paper_version_id,position,question_type,stem,max_score)
+                WITH RECURSIVE seq AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM seq WHERE n < 500)
+                SELECT 2000+n,101,421,431,n+1,IF(n%5=0,'SHORT','SINGLE'),'错题分页',1 FROM seq
+                """);
+        jdbc.update("""
+                INSERT INTO wrong_item(user_id,course_id,paper_id,paper_version_id,question_version_id,
+                                       question_type,wrong_count,last_wrong_at)
+                SELECT user_id,121,paper_id,paper_version_id,id,question_type,position%7+1,'2027-03-04 12:30:00'
+                FROM question_version WHERE user_id=101 AND id>2000
+                """);
+        String wrongPage = "SELECT id FROM wrong_item WHERE user_id=101 AND question_type='SHORT' ORDER BY ";
+        assertIndex(jdbc, wrongPage + "wrong_count DESC,last_wrong_at DESC,id DESC LIMIT 20", "ix_wrong_type_frequency");
+        assertIndex(jdbc, wrongPage + "last_wrong_at DESC,id DESC LIMIT 20", "ix_wrong_type_recent");
+
         String examPage = """
                 SELECT id FROM exam WHERE user_id = 101
                     AND (starts_at > '2027-06-25 01:00:00'

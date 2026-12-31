@@ -1,0 +1,36 @@
+<view class="panel error" wx:if="{{error}}">{{error}}　<text class="link" bindtap="refresh">刷新</text></view>
+<view class="hint" wx:if="{{busy}}">正在处理…</view>
+<block wx:if="{{entry}}">
+  <view class="hero">
+    <view class="kicker">{{entry.courseName}} · {{entry.paperTitle}} v{{entry.versionNo}}</view>
+    <view class="title">{{entry.status === 'LEARNING' ? '待掌握' : '已掌握'}} · 错 {{entry.count}} 次</view>
+    <view>最近出错　{{time}}</view>
+  </view>
+  <view class="panel">
+    <view class="eyebrow">{{entry.historical ? '历史版本 · ' : ''}}原卷第 {{question.position}} 题 · {{names[entry.type]}} · {{question.maxScore}} 分</view>
+    <view class="stem">{{question.stem}}</view>
+    <view class="option-row" wx:for="{{question.options}}" wx:key="key"><text class="letter">{{letters[index]}}</text><text>{{item.body}}</text></view>
+    <view class="reference">参考答案　{{reference}}</view>
+    <view class="reference" wx:if="{{question.explanation}}">解析　{{question.explanation}}</view>
+    <view class="hint" wx:if="{{entry.archived}}">已归档，恢复后可重练原题。</view>
+    <button wx:else class="primary" disabled="{{busy}}" bindtap="retry">重练本题 · v{{entry.versionNo}}</button>
+    <view class="hint">答对后可手动标为掌握，再次答错会回到待掌握。</view>
+    <button class="quiet" disabled="{{busy}}" bindtap="toggle">{{entry.status === 'LEARNING' ? '标为掌握' : '恢复待掌握'}}</button>
+  </view>
+  <view class="panel">
+    <view class="bar">错题笔记 <text class="hint" wx:if="{{dirty}}">未保存</text></view>
+    <view class="reference" wx:if="{{dirty}}">已保存　{{entry.note || '无'}}</view>
+    <textarea disabled="{{busy}}" maxlength="10000" value="{{note}}" bindinput="input" placeholder="记下错因或解题要点" />
+    <button class="quiet" disabled="{{busy || !dirty}}" bindtap="save">保存笔记</button>
+    <view class="hint" wx:if="{{notice}}">{{notice}}</view>
+  </view>
+  <view class="section">本版本作答历史</view>
+  <view class="hint">含答对、待自评及移出前的作答，按题项编号倒序。</view>
+  <navigator class="panel" wx:for="{{history}}" wx:key="id" url="/pages/practice-result/index?id={{item.practice}}">
+    <view class="bar"><text class="hint">{{item.time}}</text><text class="link">{{item.score}} ›</text></view>
+    <view class="reference">我的作答　{{item.answer}}</view>
+  </navigator>
+  <button class="quiet" wx:if="{{next}}" disabled="{{busy}}" bindtap="more">更早作答</button>
+  <navigator class="quiet" url="/pages/course/index?id={{entry.courseId}}">返回课程</navigator>
+  <button class="quiet danger" disabled="{{busy}}" bindtap="remove">移出错题本</button>
+</block>

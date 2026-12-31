@@ -389,3 +389,26 @@
 
 - 无已知本地开发阻塞。当前仍为游客 AppID，微信换码、双端操作和丢回执通过测试适配器或并行 HTTP 请求模拟。待正式 AppID 与合法 HTTPS 域名就绪后，复验 iOS 与 Android 真机的网络切换、切后台和双端自评。
 - 第 20 步「错题本与重新练习」接入跨卷错题列表、筛选、掌握与移出、历史题面和专用重练入口。本步仅在结果页定位本次错题，用按题型练习验证集合与合计口径。第 21 步接入复习待办完成提示和跨练习统计页。
+
+## 第 20 步 · 错题本与重新练习 · 2026-12-31
+
+### 已完成与修改文件
+
+- 开始时确认独立 Git 根目录为 `D:/ZhiXu/.local/知序`，工作树干净，main 与 GitHub Tian-917/zhixu 均为 `c490a99792efe7fe75879c896ab3f9d8e0cc9bd2`。仓库无 zhixu-docs，已查阅桌面两份同名指南和本库进度。未修改外层校园一站工作树或远端配置。
+- [后端练习包](../zhixu-server/src/main/java/com/zhixu/practice/) 新增 WrongBookController、WrongBookService，更新 PracticeService、GradingService、WrongOccurrences。实现按账号与题目版本分页筛选、摘要、固定版本详情、作答历史、笔记、掌握和确认移出。复用练习引擎生成独立单题题序，按本人行锁和原有题次唯一约束处理判分与自评。结果查询关联仍存在的贡献，移出保留原始作答和成绩。
+- 新增 [V5 增量迁移](../zhixu-server/src/main/resources/db/migration/V5__wrong_book_filters.sql)，补齐题型高频及状态、课程、试卷、题型最近排序索引。同步 [接口契约](openapi.yaml)、[页面](pages.md)、[计数和版本规则](model.md#第-20-步--错题本与重新练习)、[正常与异常复现](miniapp.md#第-20-步--错题本与重新练习复验) 和本进度。
+- [小程序](../zhixu-miniapp/src/) 新增 api/wrong.ts 及 pages/wrongbook、pages/wrong-item 的 TS、WXML、JSON。修改 app.json、api/practice.ts、刷题、考试、课程和结果页入口及结果返回刷新。支持课程与试卷范围、题型筛选、高频或最近排序，冲突后保留未保存笔记并展示云端值。
+- 扩展 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)、[DatabaseSmokeIT](../zhixu-server/src/test/java/com/zhixu/DatabaseSmokeIT.java)、[package.test.cjs](../zhixu-miniapp/tests/package.test.cjs) 和 [paper-http.cjs](../zhixu-miniapp/tests/paper-http.cjs)。
+
+### 测试与回归证据
+
+- 首轮全量 128 项通过。随后补充结果页移出返回刷新、取消移出和最新重练改分回退测试。复跑中结果页两个回调触发 TS7006，补充生命周期及行类型并使用已声明类型的响应数据，重新编译通过。
+- 使用 PowerShell 7、Java 17、Node 24、MySQL 8.4.13.1。临时把独立仓库的 `.local` 映射到空闲 X 盘，TEMP 和 TMP 指向 X:/。运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot X:/ -DbPort 13420 -HttpPort 18420`。客户端 45、Java 单元与 MVC 35、集成 35、解析样卷 15，共 130 项通过，零跳过。两套空库 V1–V5 迁移通过，回滚探针 0 行，依赖锁、生产配置及单 JAR 健康检查通过。已解除临时映射。
+- `node scripts/contract/validate.mjs` 校验 59 条路径、97 个操作、86 个原型操作及 726 处示例。执行 `npm.cmd --prefix zhixu-miniapp run build` 与 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1`，编译 27 份 WXML/WXS 和 7 份 WXSS。证据保留在本机 `.local/step20-verified.log`、`.local/mini-compiler/` 和 Maven target 下。
+- 正常案例用附录 B 自评至 3/4 后对第 2 题以 WRONG_RETRY 选 C、A，得 1/1，合计满分 4/5。页面联调用编译产物经微信 API 适配器访问真实回环 HTTP 和 MySQL。改版后仍读旧题，重练答对不加次，手动掌握再错从 1 次增至 2 次并回到待掌握，笔记保留。取消移出保持原状，确认移出后原成绩保留。
+- 异常案例覆盖笔记版本冲突、双击重练、同次交卷重发、移出后旧低分重发和独立再错。自评低分互改不加次，纠正最近题次后恢复先前错误时间。B 账号对 A 的详情、历史、编辑、移出、重练均被拒。验证筛选游标和 500 行样本的题型高频、最近排序 EXPLAIN。登录、课表、待办、考试、题库改版、文本与文件导入、弱网续答、交卷判分及自评回归通过。
+
+### 待实测、阻塞与下一步
+
+- 无已知本地开发阻塞。仍使用游客 AppID。微信换码、双端竞争和点击由适配器或并行请求模拟，尚未在正式账号、合法 HTTPS 域名、iOS 和 Android 真机验证页面渲染、返回栈、网络切换和双端操作。
+- 下一步为第 21 步「课程联动、首页与统计」。待办目标、交卷完成提示及统计页留待该步处理。

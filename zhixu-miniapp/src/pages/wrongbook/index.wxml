@@ -1,0 +1,25 @@
+<view class="hero">
+  <view class="kicker">错题本 · 当前课程与试卷</view>
+  <view class="actions">
+    <text class="chip {{!status ? 'selected' : ''}}" data-status="0" bindtap="toggle">待掌握 {{summary ? summary.learning : ''}}</text>
+    <text class="chip {{status ? 'selected' : ''}}" data-status="1" bindtap="toggle">已掌握 {{summary ? summary.mastered : ''}}</text>
+  </view>
+</view>
+<view class="panel">
+  <picker range="{{courseNames}}" value="{{course}}" bindchange="pick" data-field="course"><view class="choice">{{courseNames[course]}} ▾</view></picker>
+  <picker range="{{paperNames}}" value="{{paper}}" bindchange="pick" data-field="paper"><view class="choice">{{paperNames[paper]}} ▾</view></picker>
+  <view class="bar">
+    <picker range="{{kinds}}" value="{{type}}" bindchange="pick" data-field="type"><view class="link">{{kinds[type]}} ▾</view></picker>
+    <picker range="{{sorts}}" value="{{sort}}" bindchange="pick" data-field="sort"><view class="link">{{sorts[sort]}} ▾</view></picker>
+  </view>
+</view>
+<navigator wx:for="{{rows}}" wx:key="id" class="panel" url="/pages/wrong-item/index?id={{item.id}}">
+  <view class="bar"><text class="eyebrow">{{item.type}} · 错 {{item.count}} 次</text><text class="hint">{{item.time}}</text></view>
+  <view class="stem">{{item.stem}}</view>
+  <view class="hint">{{item.title}}{{item.archived ? ' · 已归档' : ''}} ›</view>
+</navigator>
+<view wx:if="{{error}}" class="panel error">{{error}}　<text class="link" bindtap="retry">刷新</text></view>
+<view wx:elif="{{busy}}" class="hint">正在读取…</view>
+<view wx:elif="{{!rows.length}}" class="panel">{{type || course || paper ? '当前筛选下没有错题' : status ? '还没有标为掌握的题目' : '暂无待掌握错题'}}</view>
+<button wx:elif="{{next}}" class="quiet" bindtap="more">加载更多</button>
+<navigator wx:if="{{course}}" class="quiet" url="/pages/course/index?id={{courseId}}">返回课程</navigator>

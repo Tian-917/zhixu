@@ -829,6 +829,150 @@ class WechatLoginIT {
                 "{\"expectedRevision\":0,\"answer\":" + answer + "}", null);
     }
 
+    private JsonNode checked(HttpResponse<String> response, int status) {
+        assertEquals(status, response.statusCode(), response.body());
+        return json.readTree(response.body());
+    }
+
+    @Test
+    void wrongBookIsScopedVersionedAndOnlyCountsIndependentAttempts() throws Exception {
+        var a = token("wrong-book-a");
+        var b = token("wrong-book-b");
+        var paper = publishSample(a, SAMPLE);
+        var run = begin(a, paper, null);
+        String base = "/practices/" + run.at("/practice/id").asString();
+        String submit = "{\"expectedRevision\":1,\"acceptUnanswered\":true}";
+        var receipt = checked(request("POST", base + "/submit", a, submit, "book-submit-first"), 200);
+        assertEquals(receipt, checked(request("POST", base + "/submit", a, submit, "book-submit-again"), 200));
+        String scope = "?paperId=" + paper + "&courseId=" + run.at("/practice/courseId").asString();
+        String book = "/wrong-items";
+        assertEquals(3, checked(get(book + "/summary" + scope, a), 200).get("learning").intValue());
+        var first = checked(get(book + "?limit=1", a), 200);
+        String cursor = first.get("nextCursor").asString();
+        assertEquals(2, checked(get(book + "?cursor=" + cursor, a), 200).get("items").size());
+        error(get(book + "?sort=RECENT&cursor=" + cursor, a), 400, "INVALID_CURSOR");
+        error(get(book + "?cursor=" + cursor, b), 400, "INVALID_CURSOR");
+        var filtered = checked(get(book + scope + "&type=MULTIPLE&status=LEARNING&sort=RECENT", a), 200);
+        assertEquals(1, filtered.get("items").size());
+        String id = filtered.at("/items/0/id").asString();
+        String path = book + "/" + id;
+        String retry = "{\"mode\":\"WRONG_RETRY\",\"wrongItemId\":\"" + id + "\"}";
+        String patch = "{\"note\":\"关于 y 轴\",\"status\":\"MASTERED\"}";
+        String tag = "\"1\"";
+        assertEquals(0, checked(get(book, b), 200).get("items").size());
+        for (String url : List.of(path, path + "/attempts", book + scope, book + "/summary?paperId=" + paper))
+            error(get(url, b), 404, "NOT_FOUND");
+        error(request("PATCH", path, b, patch, tag), 404, "NOT_FOUND");
+        error(request("DELETE", path, b, null, tag), 404, "NOT_FOUND");
+        error(request("POST", "/practices", b, retry, "book-other-retry"), 404, "NOT_FOUND");
+        error(request("PUT", path, a, patch, null), 428, "VERSION_REQUIRED");
+        error(request("PUT", path, a, "{\"count\":900}", tag), 400, "VALIDATION_ERROR");
+        var mastered = checked(request("PATCH", path, a, patch, tag), 200);
+        assertEquals(1, mastered.get("count").intValue());
+        assertEquals(1, checked(get(book + "/summary", a), 200).get("mastered").intValue());
+        error(request("DELETE", path, a, null, tag), 412, "VERSION_CONFLICT");
+        var published = "/papers/" + paper;
+        checked(request("PUT", published + "/draft", a, SAMPLE.replace("偶函数", "新版题面"), "\"3\""), 200);
+        checked(publish(published, a, 4), 200);
+        var detail = checked(get(path, a), 200);
+        assertTrue(detail.at("/wrongItem/historical").booleanValue());
+        assertTrue(detail.at("/question/stem").asString().contains("偶函数"));
+        String key = "book-retry-creation";
+        var next = checked(request("POST", "/practices", a, retry, key), 201);
+        assertEquals(next, checked(request("POST", "/practices", a, retry, key), 200));
+        assertEquals(run.at("/practice/paperVersionId"), next.at("/practice/paperVersionId"));
+        assertEquals(1, next.get("items").size());
+        assertEquals(1, next.at("/items/0/position").intValue());
+        assertEquals(detail.at("/question/stem"), next.at("/items/0/stem"));
+        assertFalse(next.at("/items/0").has("referenceAnswer"));
+        String again = "/practices/" + next.at("/practice/id").asString();
+        assertEquals(1, checked(get(path + "/attempts", a), 200).get("items").size());
+        checked(request("POST", again + "/submit", a, submit, "book-retry-answer"), 200);
+        checked(request("POST", again + "/submit", a, submit, "book-retry-replay"), 200);
+        var top = checked(get(book, a), 200).at("/items/0");
+        assertEquals(id, top.get("id").asString());
+        assertEquals(2, top.get("count").intValue());
+        assertEquals("LEARNING", top.get("status").asString());
+        assertEquals("关于 y 轴", top.get("note").asString());
+        var recent = checked(get(path + "/attempts?limit=1", a), 200);
+        assertEquals(next.at("/practice/id"), recent.at("/items/0/practiceId"));
+        var old = checked(get(path + "/attempts?cursor=" + recent.get("nextCursor").asString(), a), 200);
+        assertEquals(run.at("/practice/id"), old.at("/items/0/practiceId"));
+        var pending = checked(request("POST", "/practices", a, retry, "book-retry-pending"), 201);
+        assertEquals(204, request("DELETE", path, a, null, "\"3\"").statusCode());
+        error(get(path, a), 404, "NOT_FOUND");
+        error(request("POST", "/practices", a, retry, "book-retry-removed"), 404, "NOT_FOUND");
+        assertEquals(next.at("/practice/id"), checked(request("POST", "/practices", a, retry, key), 200).at("/practice/id"));
+        checked(request("POST", again + "/submit", a, submit, "book-repeat-removed"), 200);
+        assertEquals(0, checked(get(book + "?type=MULTIPLE", a), 200).get("items").size());
+        assertEquals(3, checked(get(base + "/result", a), 200).get("wrongItems").intValue());
+        checked(request("POST", "/practices/" + pending.at("/practice/id").asString() + "/submit",
+                a, submit, "book-new-contribution"), 200);
+        var fresh = checked(get(book + "?type=MULTIPLE", a), 200).at("/items/0");
+        assertNotEquals(id, fresh.get("id").asString());
+        assertTrue(fresh.get("note").isNull());
+        assertEquals(1, fresh.get("count").intValue());
+        assertEquals(3, checked(get(book + "/" + fresh.get("id").asString() + "/attempts", a), 200).get("items").size());
+    }
+
+    @Test
+    void correctingTheLatestRetryRestoresTheEarlierContributionAndTime() throws Exception {
+        var token = token("book-correct-retry");
+        var first = begin(token, publishSample(token, SAMPLE), "SHORT");
+        String base = "/practices/" + first.at("/practice/id").asString();
+        String submit = "{\"expectedRevision\":1,\"acceptUnanswered\":true}";
+        checked(request("POST", base + "/submit", token, submit, "book-original-short"), 200);
+        String grade = "/grades/" + checked(get(base + "/result", token), 200).at("/items/0/grade/id").asString();
+        checked(request("PUT", grade, token, "{\"score\":0.5}", "\"1\""), 200);
+        var entry = checked(get("/wrong-items", token), 200).at("/items/0");
+        String id = entry.get("id").asString();
+        var retry = checked(request("POST", "/practices", token,
+                "{\"mode\":\"WRONG_RETRY\",\"wrongItemId\":\"" + id + "\"}", "book-short-retry"), 201);
+        String next = "/practices/" + retry.at("/practice/id").asString();
+        checked(request("POST", next + "/submit", token, submit, "book-short-retry-submit"), 200);
+        String second = "/grades/" + checked(get(next + "/result", token), 200).at("/items/0/grade/id").asString();
+        checked(request("PUT", second, token, "{\"score\":0}", "\"1\""), 200);
+        var both = checked(get("/wrong-items/" + id, token), 200).get("wrongItem");
+        assertEquals(2, both.get("count").intValue());
+        assertNotEquals(entry.get("lastWrongAt"), both.get("lastWrongAt"));
+        checked(request("PUT", second, token, "{\"score\":1}", "\"2\""), 200);
+        var corrected = checked(get("/wrong-items/" + id, token), 200).get("wrongItem");
+        assertEquals(1, corrected.get("count").intValue());
+        assertEquals(entry.get("lastWrongAt"), corrected.get("lastWrongAt"));
+        assertEquals(2, checked(get("/wrong-items/" + id + "/attempts", token), 200).get("items").size());
+        assertEquals(0, checked(get(next + "/result", token), 200).get("wrongItems").intValue());
+    }
+
+    @Test
+    void selfGradeChangesDoNotRecreateDiscardedContributions() throws Exception {
+        var a = token("book-self");
+        var run = begin(a, publishSample(a, SAMPLE), "SHORT");
+        String base = "/practices/" + run.at("/practice/id").asString();
+        checked(request("POST", base + "/submit", a, "{\"expectedRevision\":1,\"acceptUnanswered\":true}",
+                "book-self-submit"), 200);
+        var grade = "/grades/" + checked(get(base + "/result", a), 200).at("/items/0/grade/id").asString();
+        String book = "/wrong-items";
+        assertEquals(0, checked(get(book, a), 200).get("items").size());
+        checked(request("PUT", grade, a, "{\"score\":0.2}", "\"1\""), 200);
+        var entry = checked(get(book, a), 200).at("/items/0");
+        String path = book + "/" + entry.get("id").asString();
+        checked(request("PUT", path, a, "{\"status\":\"MASTERED\"}", "\"1\""), 200);
+        checked(request("PUT", grade, a, "{\"score\":0.5}", "\"2\""), 200);
+        var after = checked(get(path, a), 200).get("wrongItem");
+        assertEquals(entry.get("lastWrongAt"), after.get("lastWrongAt"));
+        assertEquals("MASTERED", after.get("status").asString());
+        assertEquals(1, after.get("count").intValue());
+        assertEquals(204, request("DELETE", path, a, null, "\"2\"").statusCode());
+        checked(request("PUT", grade, a, "{\"score\":0.5}", "\"3\""), 200);
+        checked(request("PUT", grade, a, "{\"score\":0.6}", "\"3\""), 200);
+        assertEquals(0, checked(get(book, a), 200).get("items").size());
+        checked(request("PUT", grade, a, "{\"score\":1}", "\"4\""), 200);
+        checked(request("PUT", grade, a, "{\"score\":0}", "\"5\""), 200);
+        assertEquals(1, checked(get(book, a), 200).at("/items/0/count").intValue());
+        checked(request("PUT", grade, a, "{\"score\":1}", "\"6\""), 200);
+        assertEquals(0, checked(get(book, a), 200).get("items").size());
+    }
+
     @Test
     void appendixBConcurrentSubmissionRollbackHistoryAndCorrection(
             @Autowired GradingService grading, @Autowired TransactionTemplate transactions) throws Exception {
@@ -913,7 +1057,9 @@ class WechatLoginIT {
         assertEquals(run.at("/items/1/id").asString(), jdbc.queryForObject(
                 "SELECT practice_item_id FROM wrong_occurrence WHERE user_id=?", String.class, owner));
 
-        var retry = begin(token, paper, "MULTIPLE");
+        var retry = checked(request("POST", "/practices", token,
+                "{\"mode\":\"WRONG_RETRY\",\"wrongItemId\":\"" + updated.at("/items/1/wrongItemId").asString()
+                        + "\"}", "appendix-b-retry"), 201);
         assertEquals(200, answer(token, retry, 0, "{\"optionKeys\":[\"C\",\"A\"]}").statusCode());
         var next = "/practices/" + retry.at("/practice/id").asString();
         assertEquals(200, request("POST", next + "/submit", token, body.replace("5", "2"), "retry-set-step19").statusCode());

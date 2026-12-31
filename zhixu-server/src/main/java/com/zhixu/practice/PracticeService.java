@@ -109,6 +109,20 @@ public class PracticeService {
 
     public Created<Practice> start(long owner, String key, JsonNode body) {
         String mode = field(body, "mode", null, 16);
+        if ("WRONG_RETRY".equals(mode)) {
+            fields(body, "mode", "wrongItemId");
+            long wrong = id(field(body, "wrongItemId", null, 19));
+            // Resolve only inside the creation lock. A replay still works after removal.
+            return support.create(owner, "startPractice", key, List.of(mode, wrong), () -> {
+                record Target(long paper, long version, long question) {}
+                var target = jdbc.query("""
+                        SELECT paper_id,paper_version_id,question_version_id FROM wrong_item
+                        WHERE user_id=? AND id=?
+                        """, (r, i) -> new Target(r.getLong(1), r.getLong(2), r.getLong(3)), owner, wrong)
+                        .stream().findFirst().orElseThrow(NOT_FOUND::failure);
+                return createRun(owner, target.paper(), mode, null, target.version(), target.question());
+            }, practice -> get(owner, practice));
+        }
         boolean filter = "BY_TYPE".equals(mode);
         if (filter) fields(body, "mode", "paperId", "type");
         else fields(body, "mode", "paperId");
@@ -117,26 +131,29 @@ public class PracticeService {
         if (filter && type == null) throw VALIDATION_ERROR.failure();
         long paper = id(field(body, "paperId", null, 19));
         var input = filter ? List.of(mode, paper, type) : List.of(mode, paper);
-        return support.create(owner, "startPractice", key, input, () -> {
-            var p = papers.get(owner, paper);
-            papers.requireActive(owner, p);
-            if (p.currentVersionId() == null) throw STATE_CONFLICT.failure();
-            long version = id(p.currentVersionId());
-            long practice = support.insert("""
-                    INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,?)
-                    """, owner, id(p.courseId()), paper, version, mode);
-            // Window numbers are persisted once, including after filtering non-adjacent questions.
-            String order = "RANDOM".equals(mode) ? "RAND(), q.id" : "q.position";
-            if (jdbc.update("""
-                    INSERT INTO practice_item(user_id,practice_id,paper_id,paper_version_id,question_version_id,position)
-                    SELECT q.user_id,?,q.paper_id,q.paper_version_id,q.id,ROW_NUMBER() OVER (ORDER BY %s)
-                    FROM question_version q
-                    JOIN paper_version v ON v.user_id=q.user_id AND v.paper_id=q.paper_id AND v.id=q.paper_version_id
-                    WHERE q.user_id=? AND q.paper_id=? AND q.paper_version_id=? AND v.published_at IS NOT NULL
-                      AND (? IS NULL OR q.question_type=?)
-                    """.formatted(order), practice, owner, paper, version, type, type) == 0) throw INVALID_CONTENT.failure();
-            return practice;
-        }, practice -> get(owner, practice));
+        return support.create(owner, "startPractice", key, input,
+                () -> createRun(owner, paper, mode, type, null, null), practice -> get(owner, practice));
+    }
+
+    private long createRun(long owner, long paper, String mode, String type, Long pinnedVersion, Long question) {
+        var p = papers.get(owner, paper);
+        papers.requireActive(owner, p);
+        if (p.currentVersionId() == null) throw STATE_CONFLICT.failure();
+        long version = pinnedVersion == null ? id(p.currentVersionId()) : pinnedVersion;
+        long practice = support.insert("""
+                INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,?)
+                """, owner, id(p.courseId()), paper, version, mode);
+        // Window numbers are persisted once, including after filtering non-adjacent questions.
+        String order = "RANDOM".equals(mode) ? "RAND(), q.id" : "q.position";
+        if (jdbc.update("""
+                INSERT INTO practice_item(user_id,practice_id,paper_id,paper_version_id,question_version_id,position)
+                SELECT q.user_id,?,q.paper_id,q.paper_version_id,q.id,ROW_NUMBER() OVER (ORDER BY %s)
+                FROM question_version q
+                JOIN paper_version v ON v.user_id=q.user_id AND v.paper_id=q.paper_id AND v.id=q.paper_version_id
+                WHERE q.user_id=? AND q.paper_id=? AND q.paper_version_id=? AND v.published_at IS NOT NULL
+                  AND (? IS NULL OR q.question_type=?) AND (? IS NULL OR q.id=?)
+                """.formatted(order), practice, owner, paper, version, type, type, question, question) == 0) throw INVALID_CONTENT.failure();
+        return practice;
     }
 
     Practice get(long owner, long practice) {

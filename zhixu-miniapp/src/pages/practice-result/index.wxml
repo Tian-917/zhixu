@@ -31,6 +31,7 @@
       <view class="link" bindtap="explain">{{expanded ? '收起解析' : '查看解析'}}</view>
       <view wx:if="{{expanded}}" style="white-space: pre-wrap">{{row.explanation}}</view>
     </block>
+    <navigator wx:if="{{row.wrongItemId}}" class="link" url="/pages/wrong-item/index?id={{row.wrongItemId}}">查看错题详情与重练 ›</navigator>
     <block wx:if="{{row.editable}}">
       <view class="field">自评得分（0 至 {{row.max}} 分，最多两位小数）</view>
       <input type="digit" disabled="{{busy}}" value="{{input}}" bindinput="input" placeholder="输入分数" />
@@ -42,5 +43,6 @@
     <button class="quiet" disabled="{{!index}}" data-index="{{index - 1}}" bindtap="select">上一题</button>
     <button class="quiet" disabled="{{index + 1 >= cards.length}}" data-index="{{index + 1}}" bindtap="select">下一题</button>
   </view>
+  <navigator class="quiet" url="/pages/wrongbook/index?courseId={{courseId}}">查看课程错题</navigator>
   <navigator class="quiet" url="/pages/course/index?id={{courseId}}">返回课程</navigator>
 </block>

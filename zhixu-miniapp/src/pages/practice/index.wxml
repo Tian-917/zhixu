@@ -1,6 +1,7 @@
 <view class="hero"><view class="kicker">刷题</view><view class="title">{{history ? '交卷记录' : '继续练习'}}</view></view>
 <account wx:if="{{!signed}}" />
 <block wx:else>
+  <navigator class="primary" url="/pages/wrongbook/index">错题本 ›</navigator>
   <button class="quiet" bindtap="toggle">{{history ? '返回进行中的练习' : '查看交卷记录'}}</button>
   <view class="panel error" wx:if="{{error}}">{{error}}　<text class="link" bindtap="retry">重新读取</text></view>
   <view class="panel" wx:if="{{!rows.length && !error && !busy}}">{{history ? '还没有交卷记录。' : '还没有进行中的练习，去题库选一份试卷。'}}</view>

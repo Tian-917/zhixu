@@ -13,7 +13,7 @@ function state({ item, grade }: Row) {
 
 function detail(row: Row) {
   const { item, grade, referenceAnswer, explanation } = row
-  return { position: item.position, label: names[item.type], stem: item.stem, options: item.options,
+  return { wrongItemId: row.wrongItemId, position: item.position, label: names[item.type], stem: item.stem, options: item.options,
     grade, max: item.maxScore, state: state(row), explanation,
     editable: grade.status === 'PENDING_SELF' || grade.status === 'SELF',
     answer: describe(item.answer, item.options, '未答'),
@@ -44,6 +44,16 @@ Page({
     })
     return ready
   },
+  returning: false,
+  onHide() { this.returning = this.rows.some((row: Row) => !!row.wrongItemId) },
+  onShow(): Promise<void> | undefined {
+    if (!this.returning) return
+    this.returning = false
+    const { row, input } = this.data
+    // Returning from the book can invalidate a link. Keep in-progress self-grading intact.
+    if (row?.editable && input !== String(row.grade.score ?? '')) return
+    return this.refresh()
+  },
   onUnload() { this.off(); this.generation++; this.rows = [] },
   async refresh() {
     if (!this.owner || this.data.busy) return
@@ -72,7 +82,7 @@ Page({
       rate: correctRate === null ? '暂无正确率' : '正确率 ' + Math.round(correctRate * 10000) / 100 +
         '% · 满分 ' + fullScoreItems + ' / ' + gradedItems + ' 题',
       pending: result.pendingSelfCount, missed: result.unansweredCount, wrong: result.wrongItems,
-      cards: this.rows.map(r => ({ id: r.item.id, label: state(r),
+      cards: result.items.map(r => ({ id: r.item.id, label: state(r),
         wrong: r.grade.score !== null && r.grade.score < r.item.maxScore })),
     })
     this.showRow(this.data.index)

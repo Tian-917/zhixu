@@ -18,6 +18,8 @@
     "pages/paper-review/index",
     "pages/practice-session/index",
     "pages/practice-result/index",
+    "pages/wrongbook/index",
+    "pages/wrong-item/index",
     "pages/about/index"
   ],
   "window": {

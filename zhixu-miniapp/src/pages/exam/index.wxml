@@ -7,6 +7,7 @@
     <view class="hint">上海时间 · {{exam.location || '地点待定'}}　{{exam.seat || ''}}</view>
     <view wx:if="{{exam.overlaps}}" class="error">与其他考试时间冲突</view>
     <view class="hint" wx:if="{{exam.note}}">{{exam.note}}</view>
+    <navigator wx:if="{{exam.courseId}}" class="link" url="/pages/wrongbook/index?courseId={{exam.courseId}}">查看课程错题 ›</navigator>
     <navigator wx:if="{{exam.courseId}}" class="primary" url="{{exam.course}}">进入课程 · {{exam.courseName}}</navigator>
     <button wx:else class="primary" bindtap="edit">补选课程</button>
   </view>

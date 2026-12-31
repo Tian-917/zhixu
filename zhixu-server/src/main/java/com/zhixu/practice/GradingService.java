@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.zhixu.common.IdempotentCreation;
@@ -34,7 +33,7 @@ public class GradingService {
     enum State { AUTO, UNANSWERED, PENDING_SELF, SELF }
     record Mark(State status, BigDecimal score) {}
     record Grade(String id, String practiceItemId, State status, BigDecimal score, long revision) implements Resource {}
-    record ResultItem(Item item, Grade grade, JsonNode referenceAnswer, String explanation) {}
+    record ResultItem(Item item, Grade grade, JsonNode referenceAnswer, String explanation, String wrongItemId) {}
     record Result(Submission submission, Practice practice, BigDecimal gradedScore, BigDecimal gradedMaxScore,
                   int gradedItems, int fullScoreItems, BigDecimal correctRate, int wrongItems, int pendingSelfCount,
                   int unansweredCount, List<ResultItem> items, List<String> matchingTodoIds) {}
@@ -111,7 +110,7 @@ public class GradingService {
         return keys;
     }
 
-    private static Grade grade(ResultSet row, int index) throws SQLException {
+    static Grade grade(ResultSet row, int index) throws SQLException {
         return new Grade(row.getString("id"), row.getString("practice_item_id"), State.valueOf(row.getString("status")),
                 row.getBigDecimal("score"), row.getLong("revision"));
     }
@@ -119,16 +118,22 @@ public class GradingService {
     public Result result(long owner, long practice) {
         var p = practices.get(owner, practice);
         var submission = receipt(owner, practice).orElseThrow(NOT_SUBMITTED::failure);
-        var grades = jdbc.query("SELECT * FROM grade WHERE user_id=? AND practice_id=?", GradingService::grade,
-                owner, practice).stream().collect(Collectors.toMap(Grade::practiceItemId, Function.identity()));
+        record Graded(Grade grade, String wrongItemId) {}
+        var grades = jdbc.query("""
+                SELECT g.*,o.wrong_item_id FROM grade g LEFT JOIN wrong_occurrence o
+                  ON o.user_id=g.user_id AND o.practice_id=g.practice_id AND o.practice_item_id=g.practice_item_id
+                WHERE g.user_id=? AND g.practice_id=?
+                """, (r, i) -> new Graded(grade(r, i), r.getString("wrong_item_id")), owner, practice)
+                .stream().collect(Collectors.toMap(row -> row.grade().practiceItemId(), row -> row));
         var items = new ArrayList<ResultItem>();
         BigDecimal score = BigDecimal.ZERO, max = BigDecimal.ZERO;
         int graded = 0, full = 0;
         for (var snapshot : practices.snapshots(owner, p)) {
             var item = snapshot.item();
             var q = snapshot.question();
-            var grade = grades.get(item.id());
-            items.add(new ResultItem(item, grade, q.referenceAnswer(), q.explanation()));
+            var row = grades.get(item.id());
+            var grade = row.grade();
+            items.add(new ResultItem(item, grade, q.referenceAnswer(), q.explanation(), row.wrongItemId()));
             if (grade.score() == null) continue;
             score = score.add(grade.score());
             max = max.add(q.maxScore());

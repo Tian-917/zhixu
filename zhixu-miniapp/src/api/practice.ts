@@ -16,7 +16,7 @@ export interface Result {
   submission: Submission, practice: Practice, gradedScore: number, gradedMaxScore: number,
   gradedItems: number, fullScoreItems: number, correctRate: number | null, wrongItems: number,
   pendingSelfCount: number, unansweredCount: number, matchingTodoIds: string[],
-  items: { item: Item, grade: Grade, referenceAnswer: Answer, explanation: string | null }[]
+  items: { item: Item, grade: Grade, wrongItemId: string | null, referenceAnswer: Answer, explanation: string | null }[]
 }
 
 function storageKey(owner: string, id: string) {

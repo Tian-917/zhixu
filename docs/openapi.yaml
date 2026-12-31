@@ -3477,7 +3477,7 @@ paths:
         - 练习与判分
       summary: 开始原卷练习或单题重练
       operationId: startPractice
-      description: 原卷仅取当前发布版本。ORDERED 保持原序，RANDOM 仅在创建时打乱，BY_TYPE 按 type 筛选后从 1 连续编号。无匹配题返回 422。WRONG_RETRY 留待第 20 步。已归档课程或试卷返回 409。
+      description: 原卷仅取当前发布版本。ORDERED 保持原序，RANDOM 仅在创建时打乱，BY_TYPE 按 type 筛选后从 1 连续编号。无匹配题返回 422。WRONG_RETRY 仅接收本人 wrongItemId，固定源发布版本并生成单题题序。重发同一创建键复用原练习。已归档课程或试卷返回 409。
       parameters:
         - $ref: "#/components/parameters/RequestKey"
       requestBody:
@@ -4051,6 +4051,7 @@ paths:
         - 错题
       summary: 分页查询错题
       operationId: listWrongItems
+      description: 仅本人。默认含两种状态。高频按次数、最近出错时间、编号倒序，最近按时间、编号倒序。游标绑定账号、筛选与排序。
       parameters:
         - $ref: "#/components/parameters/CourseId"
         - $ref: "#/components/parameters/PaperId"
@@ -4128,6 +4129,7 @@ paths:
         - 错题
       summary: 读取错题详情和参考答案
       operationId: getWrongItem
+      description: 固定原发布版本。归档时可读，禁止新建重练。掌握为手动操作，新错误恢复待掌握。
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -4199,12 +4201,59 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 错题
+      summary: 小程序保存笔记或更新掌握状态
+      operationId: putWrongItem
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WrongPatch"
+            example:
+              status: MASTERED
+              note: 先确认幂指数。
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrongItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
     delete:
       tags:
         - 错题
       summary: 移出错题并清除笔记
       operationId: removeWrongItem
-      description: 保留原练习和判分，后续新错答可以重新入册。
+      description: 解除关联目标并清除当前错误贡献和笔记。保留原练习、作答和判分。独立再错或满分改错从一次重新入册。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -5979,6 +6028,11 @@ components:
         - referenceAnswer
         - explanation
       properties:
+        wrongItemId:
+          description: 该题次当前对应的错题编号，已移出或无有效贡献时为 null。
+          anyOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
         item:
           $ref: "#/components/schemas/PracticeItem"
         grade:
@@ -6066,6 +6120,11 @@ components:
       required:
         - id
         - courseId
+        - courseName
+        - paperTitle
+        - versionNo
+        - historical
+        - archived
         - paperId
         - paperVersionId
         - questionVersionId
@@ -6077,6 +6136,19 @@ components:
         - note
         - revision
       properties:
+        courseName:
+          type: string
+        paperTitle:
+          type: string
+        versionNo:
+          type: integer
+          minimum: 1
+        historical:
+          type: boolean
+          description: 已发布更新版本。
+        archived:
+          type: boolean
+          description: 学期、课程或试卷之一已归档。
         id:
           $ref: "#/components/schemas/Id"
         courseId:
