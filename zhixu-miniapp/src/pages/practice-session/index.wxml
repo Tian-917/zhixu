@@ -1,7 +1,8 @@
 <view class="eyebrow">{{title}}</view>
 <view class="hint" wx:if="{{busy}}">正在恢复练习…</view>
 <view class="error" wx:if="{{error}}">{{error}}<button wx:if="{{!item}}" class="quiet" bindtap="load">重试</button></view>
-<view class="panel" wx:if="{{locked}}">本次练习已交卷，不能再修改作答。</view>
+<view class="panel" wx:if="{{locked}}">本次练习已交卷，不能再修改作答。<button class="primary" bindtap="result">查看结果</button></view>
+<view class="panel" wx:elif="{{submitting}}">正在确认交卷，请稍候…</view>
 <block wx:elif="{{item}}">
   <view class="section bar">第 {{index + 1}} / {{count}} 题<text class="link" bindtap="toggleCard">{{card ? '收起' : '答题卡'}} · 已答 {{answered}}</text></view>
   <view class="error" wx:if="{{storageFailed}}">本机暂存失败，请清理空间或同步成功后再离开。</view>
@@ -43,9 +44,10 @@
   </view>
   <view class="bar">
     <text class="link" bindtap="exit">保存并退出</text>
-    <text class="link" bindtap="checkSubmit">交卷前检查</text>
+    <text class="link" bindtap="checkSubmit">交卷</text>
   </view>
   <view class="panel" wx:if="{{review}}">{{review}}
     <text class="link" bindtap="missed" wx:if="{{answered < count}}">　检查漏答</text>
+    <button class="primary" wx:if="{{checked}}" bindtap="submit">确认交卷</button>
   </view>
 </block>

@@ -97,6 +97,18 @@ public record Question(String id, int position, String type, String stem, BigDec
                 type.equals("FILL") ? "EXACT" : defaultRule(type)))) throw invalid("判分规则与答案不符");
     }
 
+    private static boolean blank(String text) {
+        return text.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c) || c == 0xfeff);
+    }
+
+    public boolean needsSelfReview() {
+        if (referenceAnswer == null || autoRule == null) return true;
+        if ("FILL".equals(type)) {
+            for (var entry : referenceAnswer.path("blanks")) if (blank(entry.asString())) return true;
+        }
+        return false;
+    }
+
     public void validateAnswer(JsonNode answer) {
         if (!answer.isObject() || answer.size() != 1) throw invalid("答案格式无效");
         switch (type) {
@@ -119,12 +131,14 @@ public record Question(String id, int position, String type, String stem, BigDec
                 boolean filled = false;
                 for (var entry : blanks) {
                     if (!entry.isString() || entry.asString().codePoints().count() > 4000) throw invalid("填空内容无效");
-                    filled |= !entry.asString().isBlank();
+                    filled |= !blank(entry.asString());
                 }
                 if (!filled) throw invalid("请填写答案或标记无答案");
             }
             default -> {
-                if (field(answer, "text", null, 10000) == null) throw invalid("请检查文字答案");
+                var text = answer.path("text");
+                if (!text.isString() || blank(text.asString()) || text.asString().codePoints().count() > 10000)
+                    throw invalid("请检查文字答案");
             }
         }
     }

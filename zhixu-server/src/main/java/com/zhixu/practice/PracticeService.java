@@ -39,6 +39,7 @@ public class PracticeService {
     record Item(String id, int position, String type, String stem, BigDecimal maxScore, List<Question.Option> options,
                 boolean selfReview, JsonNode answer, long answerRevision) {}
     record Detail(Practice practice, List<Item> items) {}
+    record Snapshot(Item item, Question question) {}
     record Saved(String itemId, JsonNode answer, long answerRevision, long practiceRevision) {}
 
     private static final String SELECT = """
@@ -138,26 +139,30 @@ public class PracticeService {
         }, practice -> get(owner, practice));
     }
 
-    private Practice get(long owner, long practice) {
+    Practice get(long owner, long practice) {
         return jdbc.query(SELECT + " AND p.id=?", PracticeService::map, owner, practice)
                 .stream().findFirst().orElseThrow(NOT_FOUND::failure);
     }
 
     public Detail detail(long owner, long practice) {
         var p = get(owner, practice);
+        return new Detail(p, snapshots(owner, p).stream().map(Snapshot::item).toList());
+    }
+
+    List<Snapshot> snapshots(long owner, Practice p) {
         var byId = questions.load(owner, id(p.paperId()), id(p.paperVersionId())).stream()
                 .collect(Collectors.toMap(Question::id, Function.identity()));
-        var items = jdbc.query("""
+        return jdbc.query("""
                 SELECT i.*,a.payload,a.revision FROM practice_item i LEFT JOIN answer a
                   ON a.user_id=i.user_id AND a.practice_id=i.practice_id AND a.practice_item_id=i.id
                 WHERE i.user_id=? AND i.practice_id=? ORDER BY i.position
                 """, (r, i) -> {
             var q = byId.get(r.getString("question_version_id"));
             var payload = r.getString("payload");
-            return new Item(r.getString("id"), r.getInt("position"), q.type(), q.stem(), q.maxScore(), q.options(),
-                    q.autoRule() == null, payload == null ? null : json.readTree(payload), r.getLong("revision"));
-        }, owner, practice);
-        return new Detail(p, items);
+            var item = new Item(r.getString("id"), r.getInt("position"), q.type(), q.stem(), q.maxScore(), q.options(),
+                    q.needsSelfReview(), payload == null ? null : json.readTree(payload), r.getLong("revision"));
+            return new Snapshot(item, q);
+        }, owner, id(p.id()));
     }
 
     public Practice position(long owner, long practice, String match, JsonNode body) {

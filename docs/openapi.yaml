@@ -3893,6 +3893,10 @@ paths:
                   updatedAt: 2027-03-04T12:30:00Z
                 gradedScore: 0
                 gradedMaxScore: 2
+                gradedItems: 1
+                fullScoreItems: 0
+                correctRate: 0
+                wrongItems: 1
                 pendingSelfCount: 0
                 unansweredCount: 0
                 matchingTodoIds: []
@@ -3940,7 +3944,60 @@ paths:
         - 练习与判分
       summary: 保存或修正自评得分
       operationId: selfGrade
-      description: 接受 PENDING_SELF 或 SELF 的题目，允许 0 至该题满分并更新错题贡献。
+      description: 接受 PENDING_SELF 或 SELF 的题目，允许 0 至该题满分，最多两位小数。旧版本返回 412，同版本同分值不递增版本。自动判分或可判未答题返回 409 NOT_SELF_GRADABLE。
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GradeInput"
+            example:
+              score: 1.5
+      responses:
+        "200":
+          description: 请求成功。
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grade"
+              example:
+                id: "642"
+                practiceItemId: "612"
+                status: SELF
+                score: 1.5
+                revision: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Unexpected"
+    put:
+      tags:
+        - 练习与判分
+      summary: 小程序保存或修正自评得分
+      operationId: putSelfGrade
+      description: 接受 PENDING_SELF 或 SELF 的题目，允许 0 至该题满分，最多两位小数。旧版本返回 412，同版本同分值不递增版本。自动判分或可判未答题返回 409 NOT_SELF_GRADABLE。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/IfMatch"
@@ -5802,6 +5859,7 @@ components:
           maxItems: 500
     AnswerInput:
       type: object
+      description: 清空作答传 null。重复或越界选项键、空选项数组、全空白文本及全空白填空数组返回 422。多选忽略顺序，填空 EXACT 保留空位顺序、大小写和空白。
       additionalProperties: false
       required:
         - expectedRevision
@@ -5943,6 +6001,10 @@ components:
         - practice
         - gradedScore
         - gradedMaxScore
+        - gradedItems
+        - fullScoreItems
+        - correctRate
+        - wrongItems
         - pendingSelfCount
         - unansweredCount
         - items
@@ -5962,6 +6024,25 @@ components:
           minimum: 0
           maximum: 49999995
           multipleOf: 0.01
+        gradedItems:
+          type: integer
+          minimum: 0
+          maximum: 500
+        fullScoreItems:
+          type: integer
+          minimum: 0
+          maximum: 500
+        correctRate:
+          description: 满分题数除以已判题数，四舍五入至小数点后四位。无已判题时为 null。
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 1
+            - type: "null"
+        wrongItems:
+          type: integer
+          minimum: 0
+          maximum: 500
         pendingSelfCount:
           type: integer
           minimum: 0

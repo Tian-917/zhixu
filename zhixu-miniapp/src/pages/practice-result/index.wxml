@@ -1,0 +1,46 @@
+<view class="panel error" wx:if="{{error}}">{{error}}　<text class="link" bindtap="refresh">刷新结果</text></view>
+<view class="hint" wx:if="{{busy && !row}}">正在读取交卷结果…</view>
+<block wx:if="{{row}}">
+  <view class="eyebrow">{{title}}</view>
+  <view class="hero">
+    <view class="kicker">本次练习结果</view>
+    <view class="title">{{score}}</view>
+    <view>{{rate}}</view>
+  </view>
+  <view class="actions">
+    <button class="quiet" disabled="{{!pending}}" data-group="pending" bindtap="select">待自评 {{pending}}</button>
+    <button class="quiet" disabled="{{!wrong}}" data-group="wrong" bindtap="select">看错题 {{wrong}}</button>
+    <text class="hint">未答 {{missed}} 题</text>
+  </view>
+  <view class="hint" wx:if="{{pending}}">待自评的题目暂不计入得分、正确率或错题。</view>
+  <scroll-view scroll-y style="height: {{cards.length > 6 ? 300 : cards.length > 3 ? 200 : 110}}rpx">
+    <view class="actions">
+      <text wx:for="{{cards}}" wx:key="id" class="chip {{index === itemIndex ? 'selected' : item.wrong ? 'tag' : ''}}" wx:for-index="itemIndex" data-index="{{itemIndex}}" bindtap="select">{{itemIndex + 1}} {{item.label}}</text>
+    </view>
+  </scroll-view>
+  <view class="panel">
+    <view class="bar">
+      <text class="eyebrow">第 {{row.position}} 题 · {{row.label}} · {{row.state}}</text>
+      <text>{{row.grade.score === null ? '—' : row.grade.score}} / {{row.max}} 分</text>
+    </view>
+    <view class="stem">{{row.stem}}</view>
+    <view class="option-row" wx:for="{{row.options}}" wx:key="key"><text class="letter">{{letters[index]}}</text><text>{{item.body}}</text></view>
+    <view class="reference">我的作答　{{row.answer}}</view>
+    <view class="reference">参考答案　{{row.reference}}</view>
+    <block wx:if="{{row.explanation}}">
+      <view class="link" bindtap="explain">{{expanded ? '收起解析' : '查看解析'}}</view>
+      <view wx:if="{{expanded}}" style="white-space: pre-wrap">{{row.explanation}}</view>
+    </block>
+    <block wx:if="{{row.editable}}">
+      <view class="field">自评得分（0 至 {{row.max}} 分，最多两位小数）</view>
+      <input type="digit" disabled="{{busy}}" value="{{input}}" bindinput="input" placeholder="输入分数" />
+      <button class="primary" disabled="{{busy}}" loading="{{busy}}" bindtap="save">{{row.grade.status === 'SELF' ? '更新自评' : '保存自评分'}}</button>
+    </block>
+    <view class="hint" wx:if="{{notice}}">{{notice}}</view>
+  </view>
+  <view class="actions">
+    <button class="quiet" disabled="{{!index}}" data-index="{{index - 1}}" bindtap="select">上一题</button>
+    <button class="quiet" disabled="{{index + 1 >= cards.length}}" data-index="{{index + 1}}" bindtap="select">下一题</button>
+  </view>
+  <navigator class="quiet" url="/pages/course/index?id={{courseId}}">返回课程</navigator>
+</block>

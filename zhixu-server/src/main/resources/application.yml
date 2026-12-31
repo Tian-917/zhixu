@@ -11,6 +11,8 @@ spring:
       file-size-threshold: 0B
   jackson:
     time-zone: UTC
+    deserialization:
+      use-big-decimal-for-floats: true
   datasource:
     hikari:
       connection-init-sql: "SET time_zone = '+00:00'"

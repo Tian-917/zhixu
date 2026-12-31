@@ -1,21 +1,12 @@
 import { Attempt } from '../../api/practice'
-import { Item, judgments, letters, names, pack, paperError, toggle, unpack } from '../../api/paper'
+import { describe, Item, judgments, letters, names, pack, paperError, toggle, unpack } from '../../api/paper'
 import { session } from '../../api/session'
-
-function describe(item: Item) {
-  const answer = item.answer
-  if (!answer) return '未答'
-  if ('value' in answer) return answer.value ? '正确' : '错误'
-  if ('text' in answer) return answer.text
-  if ('blanks' in answer) return answer.blanks.join(' ／ ')
-  return item.options.map((o, i) => answer.optionKeys.includes(o.key) ? letters[i] : '').filter(Boolean).join('、')
-}
 
 const empty = {
   title: '', index: 0, count: 0, label: '', item: null as Item | null, form: unpack(null, []),
   cards: [] as { id: string, state: string, pending: boolean }[], answered: 0, pending: 0, moving: false,
   locked: false, conflict: false, remote: '', error: '', message: '', storageFailed: false,
-  busy: false, syncing: false, card: false, review: '', offline: false,
+  busy: false, syncing: false, card: false, review: '', offline: false, checked: 0, submitting: false,
 }
 
 Page({
@@ -81,6 +72,7 @@ Page({
       await attempt.load()
       if (this.attempt !== attempt) return
       this.render(true)
+      if (attempt.locked) return this.result()
       if (!attempt.offline) await this.save()
     } catch (error) {
       if (!attempt || this.attempt === attempt) this.setData({ error: paperError(error) })
@@ -108,14 +100,14 @@ Page({
       index, item: { ...item }, cards, count: items.length, title: practice.paperTitle, label: names[item.type],
       answered: items.filter(i => a.answer(i)).length, pending: a.pending, moving: a.moving,
       storageFailed: a.storageFailed, offline: a.offline, locked: a.locked, conflict,
-      remote: conflict ? describe(item) : '', message: cards[index].state,
+      remote: conflict ? describe(item.answer, item.options, '未答') : '', message: cards[index].state,
       ...(reset ? { form: unpack(a.answer(item), item.options) } : {}),
     })
   },
   toggleCard() { this.setData({ card: !this.data.card }) },
   jump(index: number) {
     const a = this.attempt
-    if (!a?.run?.items[index] || a.locked) return
+    if (!a?.run?.items[index] || a.locked || this.data.submitting) return
     a.move(index + 1)
     this.setData({ card: false, review: '' })
     this.render(true)
@@ -130,12 +122,12 @@ Page({
   input(e: WechatMiniprogram.Input | WechatMiniprogram.PickerChange | WechatMiniprogram.TouchEvent) {
     const { form, item, locked } = this.data
     const { key, id } = e.currentTarget.dataset
-    if (!item || locked || (id && id !== item.id)) return
+    if (!item || locked || this.data.submitting || (id && id !== item.id)) return
     const next = key ? { options: toggle(item.type, form.options, key) }
       : item.type === 'TRUE_FALSE' ? { judgment: Number(e.detail.value) } : { text: String(e.detail.value) }
     const updated = { ...form, ...next }
     this.attempt!.input(item, pack(item.type, updated))
-    this.setData({ form: updated, review: '', error: '' })
+    this.setData({ form: updated, review: '', checked: 0, error: '' })
     this.render()
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.save(), 450)
@@ -150,11 +142,14 @@ Page({
   async save(verify = false) {
     clearTimeout(this.timer)
     const a = this.attempt
-    if (!a?.run || a.locked) return
-    this.setData({ syncing: true, error: '', review: '' })
+    if (!a?.run || a.locked || this.data.submitting) return
+    this.setData({ syncing: true, error: '', review: '', checked: 0 })
     try {
       await a.flush(verify)
-      if (this.attempt === a) this.render()
+      if (this.attempt === a) {
+        this.render()
+        if (a.locked && !this.hidden) this.result()
+      }
     } catch (error) {
       if (this.attempt === a) this.setData({ error: paperError(error) })
     } finally {
@@ -163,7 +158,7 @@ Page({
   },
   async checkSubmit() {
     const a = this.attempt
-    if (!a?.run || a.locked) return
+    if (!a?.run || a.locked || this.data.submitting) return
     await this.save(true)
     if (this.attempt !== a || a.locked) return
     if (this.data.error && !a.pending && !a.moving) {
@@ -174,9 +169,38 @@ Page({
       this.setData({ review: '仍有待同步或冲突项，请处理后再交卷。', card: true })
       return
     }
-    this.setData({ review: '已同步，未答 ' + (this.data.count - this.data.answered) + ' 题。当前仅支持交卷前检查。' })
+    this.setData({ checked: a.run.practice.revision,
+      review: '已同步，未答 ' + (this.data.count - this.data.answered) + ' 题。交卷后无法修改作答，可自动判分的未答题记 0 分。' })
+  },
+  result() {
+    wx.redirectTo?.({ url: '/pages/practice-result/index?id=' + this.id })
+  },
+  async submit() {
+    const a = this.attempt
+    const { checked, submitting, syncing } = this.data
+    if (!a || !checked || submitting || syncing || a.locked) return
+    this.setData({ submitting: true, checked: 0, error: '', review: '' })
+    try {
+      await a.submit(checked)
+    } catch {
+      if (this.attempt !== a) return
+      // A lost response can mean the transaction already committed.
+      try {
+        await a.load(false)
+        if (this.attempt !== a) return
+        if (!a.locked) this.setData({ error: '尚未交卷，已更新云端记录，请核对后重新检查。' })
+      } catch {
+        if (this.attempt === a) this.setData({ error: '交卷状态未知，请联网后重新检查。', submitting: false })
+        return
+      }
+    }
+    if (this.attempt !== a) return
+    this.setData({ submitting: false })
+    this.render(true)
+    if (a.locked && !this.hidden) this.result()
   },
   async exit() {
+    if (this.data.submitting) return
     const a = this.attempt
     await this.save()
     if (!a || a !== this.attempt || a.storageFailed) return

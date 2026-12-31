@@ -367,3 +367,25 @@
 
 - 无已知本地开发阻塞。项目仍使用游客 AppID，微信换码及网络事件使用测试适配器。未做真实微信授权、iOS/Android 断网杀进程、双端真机及存储配额极限测试。已验证账号的进程内可离线重开最近练习，冷启动要联网验证原账号再恢复。暂存失败会提示并阻止「保存并退出」，强制结束进程前需确认已同步。
 - 本步只检查待同步项和漏答，已交卷场景使用隔离库预置状态。第 19 步接入事务交卷、防重、自动判分、自评和结果页。
+
+## 第 19 步 · 交卷、判分与自评 · 2026-12-31
+
+### 已完成与修改文件
+
+- 核对知序独立检出 `D:/ZhiXu/.local/知序`，起始工作树干净，main 与 GitHub Tian-917/zhixu 同为 `c275735`。仓库未收录 zhixu-docs，按上一步记录查阅桌面两份同名指南及本库进度。外层校园一站工程和远端配置未改。
+- [练习后端](../zhixu-server/src/main/java/com/zhixu/practice/) 更新 PracticeController、PracticeService，新增 GradingService、GradeController、WrongOccurrences。复用 V2 约束、账号锁、不可变题目版本和作答修订号。交卷回执、逐题判分、错题贡献和提交状态同事务完成。自评按 If-Match 校验并修正同一题次的错题贡献。更新 question/Question、common/web/ApiError 和 application.yml，处理空白、缺答案和十进制分值，未新增迁移。
+- [小程序](../zhixu-miniapp/src/) 修改 api/paper.ts、api/practice.ts、app.json、pages/paper/index.wxml、pages/practice 与 pages/practice-session 的 TS 和 WXML。新增 pages/practice-result 的 TS、WXML、JSON。接入漏答确认、重复点击保护、丢回执重查、交卷记录、单题复核、解析、错题定位和自评冲突重读。
+- 新增 [GradingServiceTest](../zhixu-server/src/test/java/com/zhixu/practice/GradingServiceTest.java)，扩展 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java) 及客户端 [package.test.cjs、practice.test.cjs、paper-http.cjs](../zhixu-miniapp/tests/)。同步 [OpenAPI](openapi.yaml)、[页面](pages.md)、[判分规则](model.md#第-19-步--交卷与自评)、[正常与异常复现](miniapp.md#第-19-步--交卷与自评复验) 和本文件。
+
+### 测试与回归证据
+
+- 初次单测的 8 个文件测试在清理沙箱临时目录时遇到 AccessDeniedException。改用独立本地测试目录。首次全量检查发现注册页数断言仍为 18，更新为 19 并断言结果页路径。
+- PowerShell 7、Java 17、Node 24.18.0、MySQL 8.4.13.1。设 TEMP 与 TMP 为 `D:/ZhiXu/.local/step19-tests` 后运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step19-tests -DbPort 13419 -HttpPort 18419`。客户端 44、Java 单元及 MVC 35、集成 32、样卷 15，共 126 项通过，零跳过。两套空库 V1–V4 迁移成功，回滚探针 0 行，依赖锁、生产配置和单 JAR 健康检查通过。
+- 另执行 `node scripts/contract/validate.mjs`，59 条路径、96 个操作、84 个原型操作以及 716 处示例通过。执行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1`，通过 25 份 WXML/WXS 与 7 份 WXSS。日志及报告在本机 `.local/step19-regression.log`、`.local/mini-compiler/` 与 Maven target 下，未提交临时库和日志。
+- 附录 B 按 B、A、正确、切线斜率作答。六路并发使用三把请求键，只有一份回执、四条判分，第 2 题错一次，初始 2/3 分、66.67%，第 4 题待评。自评 1 分后为 3/4、75%，错题仍为 1。重发和修改原卷再发布后结果一致。按题型另开一题练习，选择 C、A 得满分，两次合计 4/5。交卷事务主动回滚后，提交、判分、错题及贡献均为 0 行。
+- 编译页面经微信 API 测试适配器、回环 HTTP 与真实 MySQL 联调。模拟成功交卷后丢失响应，重读状态进入唯一结果。另一端先自评 0.25 分，旧版本改分被拒并显示云端值，重新确认满分后只撤回本题错误。另测无已判题、填空空白、重复键、分值越界与精度、跨账号拒绝、账号切换、未答确认、已交卷拒写及多练习错题累计。原登录、课程课表、待办、考试、题库、文本和文件导入、答题卡与弱网续答回归通过。
+
+### 待实测、阻塞与下一步
+
+- 无已知本地开发阻塞。当前仍为游客 AppID，微信换码、双端操作和丢回执通过测试适配器或并行 HTTP 请求模拟。待正式 AppID 与合法 HTTPS 域名就绪后，复验 iOS 与 Android 真机的网络切换、切后台和双端自评。
+- 第 20 步「错题本与重新练习」接入跨卷错题列表、筛选、掌握与移出、历史题面和专用重练入口。本步仅在结果页定位本次错题，用按题型练习验证集合与合计口径。第 21 步接入复习待办完成提示和跨练习统计页。

@@ -117,10 +117,14 @@ export function question(q: Form, index: number): Question {
     explanation: q.explanation.trim() || null, source: q.source }
 }
 
+export function describe(a: Answer, options: Option[], missing: string) {
+  return !a ? missing : 'value' in a ? judgments[a.value ? 1 : 2] : 'text' in a ? a.text
+    : 'blanks' in a ? a.blanks.map(s => s.trim() ? s : '（空）').join(' ／ ')
+      : options.map((o, i) => a.optionKeys.includes(o.key) ? letters[i] : '').filter(Boolean).join('、')
+}
+
 export function preview(q: Question) {
-  const a = q.referenceAnswer
-  const answer = !a ? '未提供答案' : 'value' in a ? judgments[a.value ? 1 : 2] : 'text' in a ? a.text
-    : 'blanks' in a ? a.blanks.join(' ／ ') : q.options.map((o, i) => a.optionKeys.includes(o.key) ? letters[i] : '').filter(Boolean).join('、')
+  const answer = describe(q.referenceAnswer, q.options, '未提供答案')
   return { position: q.position, maxScore: q.maxScore, stem: q.stem, explanation: q.explanation,
     label: names[q.type], answer, selfReview: !q.autoRule,
     choices: q.options.map((o, i) => ({ ...o, letter: letters[i] })) }

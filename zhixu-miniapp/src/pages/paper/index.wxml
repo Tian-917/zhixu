@@ -26,7 +26,7 @@
     <text class="link" bindtap="archive">{{paper.archivedAt ? '恢复试卷' : '归档'}}</text>
   </view>
   <view wx:if="{{history.length}}" class="section">本卷练习</view>
-  <navigator class="row" wx:for="{{history}}" wx:key="id" url="/pages/practice-session/index?id={{item.id}}">
+  <navigator class="row" wx:for="{{history}}" wx:key="id" url="/pages/{{item.status === 'SUBMITTED' ? 'practice-result' : 'practice-session'}}/index?id={{item.id}}">
     <view>{{item.paperTitle}}<view class="hint">{{item.status === 'SUBMITTED' ? '已交卷' : '继续练习'}} #{{item.id}} · 已答 {{item.answeredCount}} / {{item.itemCount}}</view></view>
   </navigator>
   <view class="section bar">题目与参考答案<text class="link" bindtap="revealAnswers">{{reveal ? '收起' : '展开预览'}}</text></view>

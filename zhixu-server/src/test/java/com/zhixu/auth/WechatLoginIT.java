@@ -17,6 +17,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.zhixu.parser.DraftService;
+import com.zhixu.practice.GradingService;
 import com.zhixu.parser.TextDraftCleanup;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.AfterEach;
@@ -54,7 +55,8 @@ class WechatLoginIT {
         jdbc.update("UPDATE paper SET current_version_id=NULL WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                 stub.app, stub.app + "-other");
         for (String table : List.of("idempotency_record", "import_draft", "parse_job", "stored_file", "todo", "todo_series", "exam", "schedule",
-                "grade", "submission", "answer", "practice_item", "practice", "question_option", "question_version", "paper_version",
+                "wrong_occurrence", "wrong_item", "grade", "submission", "answer", "practice_item", "practice",
+                "question_option", "question_version", "paper_version",
                 "paper", "course", "lesson_slot", "semester", "auth_session")) {
             jdbc.update("DELETE FROM " + table + " WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                     stub.app, stub.app + "-other");
@@ -788,6 +790,197 @@ class WechatLoginIT {
                 SELECT COUNT(*) FROM import_draft WHERE id=? AND status='REMOVED' AND paper_id IS NULL
                     AND candidates IS NULL AND source_excerpt IS NULL
                 """, Integer.class, id));
+    }
+
+    private static final String SAMPLE = """
+            {"title":"高等数学·自测卷","questions":[
+              {"type":"SINGLE","stem":"函数 f(x)=x² 在 x=2 处的导数是多少？","maxScore":1,
+               "options":[{"key":"A","body":"2"},{"key":"B","body":"4"},{"key":"C","body":"8"},{"key":"D","body":"0"}],
+               "referenceAnswer":{"optionKeys":["B"]}},
+              {"type":"MULTIPLE","stem":"下列哪些函数在实数范围内为偶函数？","maxScore":1,
+               "options":[{"key":"A","body":"x²"},{"key":"B","body":"x"},{"key":"C","body":"cos(x)"},{"key":"D","body":"sin(x)"}],
+               "referenceAnswer":{"optionKeys":["A","C"]},"explanation":"关于 y 轴对称"},
+              {"type":"TRUE_FALSE","stem":"函数在某点可导，则在该点连续。","maxScore":1,"options":[],"referenceAnswer":{"value":true}},
+              {"type":"SHORT","stem":"用自己的话解释导数的几何意义。","maxScore":1,"options":[]}]}
+            """;
+
+    private String publishSample(String token, String questions) throws Exception {
+        var course = examCourse(token);
+        var created = request("POST", "/papers", token,
+                "{\"title\":\"自测\",\"courseId\":\"" + course + "\"}", "sample-paper-step19");
+        var paper = json.readTree(created.body()).get("id").asString();
+        var path = "/papers/" + paper;
+        assertEquals(200, request("PUT", path + "/draft", token, questions, "\"1\"").statusCode());
+        assertEquals(200, publish(path, token, 2).statusCode());
+        return paper;
+    }
+
+    private JsonNode begin(String token, String paper, String type) throws Exception {
+        var body = "{\"paperId\":\"" + paper + "\",\"mode\":" +
+                (type == null ? "\"ORDERED\"}" : "\"BY_TYPE\",\"type\":\"" + type + "\"}");
+        var response = request("POST", "/practices", token, body, "step19-practice-" + type);
+        assertEquals(201, response.statusCode(), response.body());
+        return json.readTree(response.body());
+    }
+
+    private HttpResponse<String> answer(String token, JsonNode run, int index, String answer) throws Exception {
+        return request("PUT", "/practices/" + run.at("/practice/id").asString() +
+                "/answers/" + run.get("items").get(index).get("id").asString(), token,
+                "{\"expectedRevision\":0,\"answer\":" + answer + "}", null);
+    }
+
+    @Test
+    void appendixBConcurrentSubmissionRollbackHistoryAndCorrection(
+            @Autowired GradingService grading, @Autowired TransactionTemplate transactions) throws Exception {
+        var token = token("appendix-b");
+        var other = token("appendix-other");
+        var paper = publishSample(token, SAMPLE);
+        var run = begin(token, paper, null);
+        long practice = Long.parseLong(run.at("/practice/id").asString());
+        long owner = jdbc.queryForObject("SELECT user_id FROM practice WHERE id=?", Long.class, practice);
+        var base = "/practices/" + practice;
+        var submit = base + "/submit";
+        var result = base + "/result";
+        String body = "{\"expectedRevision\":5,\"acceptUnanswered\":false}";
+        error(get(result, token), 409, "NOT_SUBMITTED");
+        error(request("POST", submit, token, body, "submit-step19-old"), 409, "ANSWER_VERSION_CONFLICT");
+        error(request("POST", submit, token, body.replace("5", "1"), "submit-step19-empty"),
+                409, "UNANSWERED_CONFIRMATION_REQUIRED");
+        assertEquals(422, answer(token, run, 1, "{\"optionKeys\":[\"A\",\"A\",\"C\"]}").statusCode());
+        var answers = List.of("{\"optionKeys\":[\"B\"]}", "{\"optionKeys\":[\"A\"]}", "{\"value\":true}", "{\"text\":\"切线斜率\"}");
+        for (int i = 0; i < 4; i++) assertEquals(200, answer(token, run, i, answers.get(i)).statusCode());
+
+        transactions.executeWithoutResult(tx -> {
+            grading.submit(owner, practice, "submit-step19-key-0", json.readTree(body));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM wrong_occurrence WHERE practice_id=?", Integer.class, practice));
+            tx.setRollbackOnly();
+        });
+        for (String table : List.of("submission", "grade", "wrong_item", "wrong_occurrence"))
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id=?", Integer.class, owner));
+        assertEquals(run.get("items").size(), json.readTree(get(base, token).body()).at("/practice/answeredCount").intValue());
+
+        var pool = Executors.newFixedThreadPool(6);
+        var receipts = new HashSet<String>();
+        try {
+            var start = new CyclicBarrier(6);
+            var writes = new ArrayList<Future<HttpResponse<String>>>();
+            for (int i = 0; i < 6; i++) {
+                String key = "submit-step19-key-" + i % 3;
+                writes.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return request("POST", submit, token, body, key);
+                }));
+            }
+            for (var write : writes) {
+                var response = write.get();
+                assertEquals(200, response.statusCode(), response.body());
+                receipts.add(response.body());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, receipts.size());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM submission WHERE practice_id=?", Integer.class, practice));
+        assertEquals(4, jdbc.queryForObject("SELECT COUNT(*) FROM grade WHERE practice_id=?", Integer.class, practice));
+        assertEquals(409, answer(token, run, 0, "null").statusCode());
+        var initial = json.readTree(get(result, token).body());
+        assertEquals(2, initial.get("gradedScore").intValue());
+        assertEquals(3, initial.get("gradedMaxScore").intValue());
+        assertEquals(0.6667, initial.get("correctRate").doubleValue());
+        assertEquals(1, initial.get("pendingSelfCount").intValue());
+        assertEquals("PENDING_SELF", initial.at("/items/3/grade/status").asString());
+        assertTrue(initial.at("/items/3/grade/score").isNull());
+        var self = "/grades/" + initial.at("/items/3/grade/id").asString();
+        String full = "{\"score\":1}";
+        error(get(result, other), 404, "NOT_FOUND");
+        error(request("POST", submit, other, body, "step19-other-submit"), 404, "NOT_FOUND");
+        error(request("PUT", self, other, full, "\"1\""), 404, "NOT_FOUND");
+        error(request("PUT", "/grades/" + initial.at("/items/0/grade/id").asString(), token, full, "\"1\""),
+                409, "NOT_SELF_GRADABLE");
+        error(request("PUT", self, token, full, null), 428, "VERSION_REQUIRED");
+        for (String score : List.of("-0.01", "1.01", "0.001", "1.000000000000000001"))
+            error(request("PUT", self, token, "{\"score\":" + score + "}", "\"1\""), 422, "INVALID_CONTENT");
+        assertEquals(200, request("PATCH", self, token, full, "\"1\"").statusCode());
+        error(request("PUT", self, token, "{\"score\":0}", "\"1\""), 412, "VERSION_CONFLICT");
+        var updated = json.readTree(get(result, token).body());
+        assertEquals(3, updated.get("gradedScore").intValue());
+        assertEquals(4, updated.get("gradedMaxScore").intValue());
+        assertEquals(0.75, updated.get("correctRate").doubleValue());
+        assertEquals(1, updated.get("wrongItems").intValue());
+        assertTrue(receipts.contains(request("POST", submit, token, body, "retry-step19-timeout").body()));
+        assertEquals(updated, json.readTree(get(result, token).body()));
+        assertEquals(1, jdbc.queryForObject("SELECT wrong_count FROM wrong_item WHERE user_id=?", Integer.class, owner));
+        assertEquals(run.at("/items/1/id").asString(), jdbc.queryForObject(
+                "SELECT practice_item_id FROM wrong_occurrence WHERE user_id=?", String.class, owner));
+
+        var retry = begin(token, paper, "MULTIPLE");
+        assertEquals(200, answer(token, retry, 0, "{\"optionKeys\":[\"C\",\"A\"]}").statusCode());
+        var next = "/practices/" + retry.at("/practice/id").asString();
+        assertEquals(200, request("POST", next + "/submit", token, body.replace("5", "2"), "retry-set-step19").statusCode());
+        var single = json.readTree(get(next + "/result", token).body());
+        assertEquals(4, updated.get("fullScoreItems").intValue() + single.get("fullScoreItems").intValue());
+        assertEquals(5, updated.get("gradedItems").intValue() + single.get("gradedItems").intValue());
+        var path = "/papers/" + paper;
+        var changed = SAMPLE.replace("偶函数", "奇函数").replace("cos(x)", "x³").replace("[\"A\",\"C\"]", "[\"B\",\"C\",\"D\"]");
+        assertEquals(200, request("PUT", path + "/draft", token, changed, "\"3\"").statusCode());
+        assertEquals(200, publish(path, token, 4).statusCode());
+        assertEquals(updated, json.readTree(get(result, token).body()));
+        assertEquals(200, request("PUT", self, token, "{\"score\":0.25}", "\"2\"").statusCode());
+        assertEquals(2.25, json.readTree(get(result, token).body()).get("gradedScore").doubleValue());
+        assertEquals(200, request("PUT", self, token, "{\"score\":0}", "\"3\"").statusCode());
+        assertEquals(2, jdbc.queryForObject("SELECT SUM(wrong_count) FROM wrong_item WHERE user_id=?", Integer.class, owner));
+        assertEquals(200, request("PUT", self, token, full, "\"4\"").statusCode());
+        assertEquals(1, jdbc.queryForObject("SELECT SUM(wrong_count) FROM wrong_item WHERE user_id=?", Integer.class, owner));
+    }
+
+    @Test
+    void exactBlanksMissingReferencesAndWrongCountsAcrossAttempts() throws Exception {
+        var token = token("grade-blanks");
+        var paper = publishSample(token, """
+                {"title":"判分边界","questions":[
+                  {"type":"FILL","stem":"逐空","maxScore":0.1,"options":[],"autoRule":"EXACT","referenceAnswer":{"blanks":["A","b"]}},
+                  {"type":"FILL","stem":"无规则","maxScore":0.2,"options":[],"referenceAnswer":{"blanks":["x"]}},
+                  {"type":"TRUE_FALSE","stem":"无答案","maxScore":1,"options":[]},
+                  {"type":"SHORT","stem":"简答","maxScore":1,"options":[],"referenceAnswer":{"text":"答"}},
+                  {"type":"ESSAY","stem":"论述","maxScore":1,"options":[],"referenceAnswer":{"text":"答"}},
+                  {"type":"CALCULATION","stem":"计算","maxScore":1,"options":[],"referenceAnswer":{"text":"答"}}]}
+                """);
+        var run = begin(token, paper, null);
+        var base = "/practices/" + run.at("/practice/id").asString();
+        assertEquals(422, answer(token, run, 0, "{\"blanks\":[\"　\",\" \"]}").statusCode());
+        assertEquals(422, answer(token, run, 3, "{\"text\":\"  \"}").statusCode());
+        assertEquals(200, answer(token, run, 0, "{\"blanks\":[\"A\",\"b\"]}").statusCode());
+        assertEquals(200, answer(token, run, 1, "{\"blanks\":[\"x\"]}").statusCode());
+        assertEquals(200, answer(token, run, 2, "{\"value\":false}").statusCode());
+        for (int i = 3; i < 6; i++) assertEquals(200, answer(token, run, i, "{\"text\":\"答\"}").statusCode());
+        var body = "{\"expectedRevision\":7,\"acceptUnanswered\":false}";
+        assertEquals(200, request("POST", base + "/submit", token, body, "grade-blanks-attempt1").statusCode());
+        var result = json.readTree(get(base + "/result", token).body());
+        assertEquals(5, result.get("pendingSelfCount").intValue());
+        assertEquals(1, result.get("fullScoreItems").intValue());
+        assertEquals(0, result.get("wrongItems").intValue());
+        var self = "/grades/" + result.at("/items/1/grade/id").asString();
+        assertEquals(200, request("PUT", self, token, "{\"score\":0.20}", "\"1\"").statusCode());
+        assertEquals(0.3, json.readTree(get(base + "/result", token).body()).get("gradedScore").doubleValue());
+        assertEquals(200, request("PUT", self, token, "{\"score\":0.10}", "\"2\"").statusCode());
+
+        var second = begin(token, paper, "FILL");
+        assertEquals(200, answer(token, second, 0, "{\"blanks\":[\"A\",\" b\"]}").statusCode());
+        var next = "/practices/" + second.at("/practice/id").asString();
+        var confirm = "{\"expectedRevision\":2,\"acceptUnanswered\":true}";
+        assertEquals(200, request("POST", next + "/submit", token, confirm, "grade-blanks-attempt2").statusCode());
+        var another = json.readTree(get(next + "/result", token).body());
+        assertEquals(1, another.get("wrongItems").intValue());
+        assertEquals(1, another.get("unansweredCount").intValue());
+        assertEquals(1, another.get("pendingSelfCount").intValue());
+        var grade = "/grades/" + another.at("/items/1/grade/id").asString();
+        var zero = "{\"score\":0}";
+        assertEquals(200, request("PUT", grade, token, zero, "\"1\"").statusCode());
+        assertEquals("\"2\"", request("PUT", grade, token, zero, "\"2\"").headers().firstValue("ETag").orElseThrow());
+        var counts = "SELECT wrong_count FROM wrong_item WHERE paper_id=? ORDER BY question_version_id";
+        assertEquals(List.of(1, 2), jdbc.queryForList(counts, Integer.class, paper));
+        assertEquals(200, request("PUT", grade, token, "{\"score\":0.2}", "\"2\"").statusCode());
+        assertEquals(List.of(1, 1), jdbc.queryForList(counts, Integer.class, paper));
     }
 
     @Test

@@ -1,11 +1,13 @@
-<view class="hero"><view class="kicker">刷题</view><view class="title">继续练习</view></view>
+<view class="hero"><view class="kicker">刷题</view><view class="title">{{history ? '交卷记录' : '继续练习'}}</view></view>
 <account wx:if="{{!signed}}" />
 <block wx:else>
+  <button class="quiet" bindtap="toggle">{{history ? '返回进行中的练习' : '查看交卷记录'}}</button>
   <view class="panel error" wx:if="{{error}}">{{error}}　<text class="link" bindtap="retry">重新读取</text></view>
-  <view class="panel" wx:if="{{!rows.length && !error && !busy}}">还没有进行中的练习，去题库选一份试卷。</view>
-  <navigator class="row" wx:for="{{rows}}" wx:key="id" url="/pages/practice-session/index?id={{item.id}}">
+  <view class="panel" wx:if="{{!rows.length && !error && !busy}}">{{history ? '还没有交卷记录。' : '还没有进行中的练习，去题库选一份试卷。'}}</view>
+  <navigator class="row" wx:for="{{rows}}" wx:key="id" url="/pages/{{history ? 'practice-result' : 'practice-session'}}/index?id={{item.id}}">
     <view>{{item.paperTitle}} · {{modes[item.mode]}}
-      <view class="hint">#{{item.id}}　第 {{item.position}} / {{item.itemCount}} 题　云端已答 {{item.answeredCount}} 题</view>
+      <view class="hint" wx:if="{{history}}">#{{item.id}}　已答 {{item.answeredCount}} / {{item.itemCount}} 题 · 查看结果</view>
+      <view class="hint" wx:else>#{{item.id}}　第 {{item.position}} / {{item.itemCount}} 题　云端已答 {{item.answeredCount}} 题</view>
       <view class="tag" wx:if="{{item.pending || item.moving}}">{{item.pending}} 题待同步{{item.moving ? ' · 题位待同步' : ''}}</view>
     </view>
   </navigator>

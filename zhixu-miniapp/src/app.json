@@ -17,6 +17,7 @@
     "pages/files/index",
     "pages/paper-review/index",
     "pages/practice-session/index",
+    "pages/practice-result/index",
     "pages/about/index"
   ],
   "window": {

@@ -142,6 +142,50 @@ test('background offline, reopen, reconnect and check unanswered items without s
   assert.equal(requests.some(o => o.url.endsWith('/submit')), false)
 })
 
+test('edits invalidate confirmation, stale submit reloads and requires explicit reconfirmation', async () => {
+  const page = await open()
+  await page.checkSubmit()
+  page.input(answer('   '))
+  await page.submit()
+  assert.equal(requests.some(o => o.url.endsWith('/submit')), false)
+  await page.checkSubmit()
+  assert.equal(cloud.items[0].answer, null)
+  const checked = page.data.checked
+  hold = (o, send) => {
+    if (!o.url.endsWith('/submit')) return false
+    assert.deepEqual(o.data, { expectedRevision: checked, acceptUnanswered: true })
+    Object.assign(cloud.items[0], { answer: { text: '已在另一端作答' }, answerRevision: 2 })
+    cloud.practice.revision++
+    send({ code: 'ANSWER_VERSION_CONFLICT' }, 409)
+    return true
+  }
+  await page.submit()
+  assert.equal(page.data.form.text, '已在另一端作答')
+  assert.equal(page.data.checked, 0)
+  assert.match(page.data.error, /核对/)
+  await page.submit()
+  assert.equal(requests.filter(o => o.url.endsWith('/submit')).length, 1)
+})
+
+test('a late receipt after logout cannot redirect the next account or expose answers', async () => {
+  const page = await open()
+  await page.checkSubmit()
+  let release, redirected = false
+  wx.redirectTo = () => { redirected = true }
+  hold = (o, send) => {
+    release = () => send({ id: '1', practiceId: '5' })
+    return true
+  }
+  const pending = page.submit()
+  await tick()
+  await session.logout()
+  release()
+  await pending
+  assert.equal(redirected, false)
+  assert.equal(page.data.item, null)
+  delete wx.redirectTo
+})
+
 test('conflict keeps both answers until explicit remote or local choice, including a clear', async () => {
   const page = await open()
   page.input(answer('本机'))

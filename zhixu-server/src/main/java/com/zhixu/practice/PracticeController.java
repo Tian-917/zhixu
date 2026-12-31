@@ -4,6 +4,7 @@ import com.zhixu.auth.SessionService.Session;
 import com.zhixu.common.web.PageQuery;
 import com.zhixu.common.web.Revision;
 import com.zhixu.practice.PracticeService.*;
+import com.zhixu.practice.GradingService.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
@@ -15,9 +16,22 @@ import static com.zhixu.course.AcademicSupport.id;
 @RequestMapping("/api/v1/practices")
 public class PracticeController {
     private final PracticeService practices;
+    private final GradingService grading;
 
-    PracticeController(PracticeService practices) {
+    PracticeController(PracticeService practices, GradingService grading) {
         this.practices = practices;
+        this.grading = grading;
+    }
+
+    @PostMapping("/{id}/submit")
+    Submission submit(@RequestAttribute(SESSION) Session session, @PathVariable String id,
+            @RequestHeader("Idempotency-Key") String key, @RequestBody JsonNode body) {
+        return grading.submit(session.owner(), id(id), key, body);
+    }
+
+    @GetMapping("/{id}/result")
+    Result result(@RequestAttribute(SESSION) Session session, @PathVariable String id) {
+        return grading.result(session.owner(), id(id));
     }
 
     @GetMapping

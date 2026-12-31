@@ -1,4 +1,5 @@
 import { environment } from './config'
+import { Creation } from './academic'
 import { ApiError } from './http'
 import { Answer, Item, PageResult, Practice, Run } from './paper'
 import { session } from './session'
@@ -6,6 +7,17 @@ import { session } from './session'
 type Edit = { base: number, answer: Answer }
 type Journal = { edits: Record<string, Edit>, position?: { from: number, to: number } }
 type Saved = Pick<Item, 'answer' | 'answerRevision'> & { itemId: string, practiceRevision: number }
+interface Submission { id: string, practiceId: string, submittedAt: string }
+export interface Grade {
+  id: string, practiceItemId: string, status: 'AUTO' | 'UNANSWERED' | 'PENDING_SELF' | 'SELF',
+  score: number | null, revision: number
+}
+export interface Result {
+  submission: Submission, practice: Practice, gradedScore: number, gradedMaxScore: number,
+  gradedItems: number, fullScoreItems: number, correctRate: number | null, wrongItems: number,
+  pendingSelfCount: number, unansweredCount: number, matchingTodoIds: string[],
+  items: { item: Item, grade: Grade, referenceAnswer: Answer, explanation: string | null }[]
+}
 
 function storageKey(owner: string, id: string) {
   return [environment().storageKey, 'practice', owner, id].join(':')
@@ -26,12 +38,14 @@ export function summary(owner: string, p: Practice) {
     pending: Object.keys(local.edits).length, moving: !!local.position }
 }
 
-export async function ongoing(cursor = '', limit = 20) {
+export async function ongoing(cursor = '', limit = 20, submitted = false) {
   const account = session.accountCache()
-  const page = await session.request<PageResult<Practice>>('/practices?status=IN_PROGRESS&limit=' + limit
+  const status = submitted ? 'SUBMITTED' : 'IN_PROGRESS'
+  const page = await session.request<PageResult<Practice>>('/practices?status=' + status + '&limit=' + limit
     + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
   account.check()
-  return { rows: page.items.map(p => summary(account.owner, p)), next: page.nextCursor || '' }
+  return { rows: page.items.map(p => submitted ? { ...p, position: p.currentPosition, pending: 0, moving: false }
+    : summary(account.owner, p)), next: page.nextCursor || '' }
 }
 
 export function lastAttempt() {
@@ -48,6 +62,7 @@ function same(a: Answer, b: Answer) {
 // Only unconfirmed changes go to disk. Question text and confirmed answers stay
 // in the verified session's memory and are fetched afresh on a cold start.
 export class Attempt {
+  private submission = new Creation()
   private account = session.accountCache()
   private key: string
   private journal: Journal
@@ -66,6 +81,18 @@ export class Attempt {
   }
 
   close() { this.closed = true }
+
+  async submit(revision: number) {
+    this.check()
+    if (this.locked || this.pending || this.moving || this.storageFailed || this.offline
+        || this.saving || this.run.practice.revision !== revision) throw new ApiError('invalid')
+    const receipt = await this.submission.submit<Submission>(this.path + '/submit',
+      { expectedRevision: revision, acceptUnanswered: this.run.items.some(item => !item.answer) })
+    this.check()
+    if (receipt.practiceId !== this.id) throw new ApiError('service')
+    this.run.practice.status = 'SUBMITTED'
+    this.persist()
+  }
 
   private check() {
     if (this.closed) throw new ApiError('changed')

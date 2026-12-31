@@ -40,7 +40,8 @@ test('dist registers the app, all pages and components with consistent navigatio
     for (const child of Object.values(config.usingComponents || {})) load(child.slice(1))
   }
   app.pages.forEach(load)
-  assert.equal(pages, 18)
+  assert.ok(app.pages.includes('pages/practice-result/index'))
+  assert.equal(pages, 19)
   assert.equal(components, 3)
 })
 
