@@ -412,3 +412,26 @@
 
 - 无已知本地开发阻塞。仍使用游客 AppID。微信换码、双端竞争和点击由适配器或并行请求模拟，尚未在正式账号、合法 HTTPS 域名、iOS 和 Android 真机验证页面渲染、返回栈、网络切换和双端操作。
 - 下一步为第 21 步「课程联动、首页与统计」。待办目标、交卷完成提示及统计页留待该步处理。
+
+## 第 21 步 · 课程联动、首页与统计 · 2027-01-01
+
+### 已完成与修改文件
+
+- 核对独立检出 D:/ZhiXu/.local/知序，起始 main 与 GitHub Tian-917/zhixu 均为 baea7c1，工作树干净。两份 zhixu-docs 指南在仓库中缺失，沿前几步记录查阅桌面同名文档。本步保留外层校园一站的代码、未提交变更及远端。
+- [后端](../zhixu-server/src/main/java/com/zhixu/) 新增 overview/OverviewController、OverviewService、StatisticsService。接入 GET /home、/courses/{id}/summary 和 /statistics。调整 course/ScheduleService、exam/ExamService、practice/PracticeService、WrongBookService、GradingService、todo/TodoService、TodoValues 和 WeeklySeries。复用课表冲突、倒计时、重复待办补齐和历史判分。新增 [V6 迁移](../zhixu-server/src/main/resources/db/migration/V6__review_targets.sql)，记录重练来源和待办修改时间。
+- [客户端](../zhixu-miniapp/src/) 新增 api/overview.ts 和 pages/statistics，修改 app.json、api/practice.ts、api/todo.ts 与 home、course、me、exam、paper、wrong-item、todos、edit-todo、practice-result。按考试编号定位推荐卷，待办可选择、预填、跳转或解除复习目标。交卷结果用版本号逐条确认完成，也可稍后处理。首页看当前学期，统计默认含归档历史，可按课程、卷和上海日期筛选。
+- [客户端测试](../zhixu-miniapp/tests/) 新增 overview.test.cjs，更新 academic-http.cjs、exam-http.cjs、paper-http.cjs、package.test.cjs。后端扩展 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java) 和 [DatabaseSmokeIT](../zhixu-server/src/test/java/com/zhixu/DatabaseSmokeIT.java)。同步 [接口契约](openapi.yaml)、[原型](pages.md)、[统计规则](model.md#第-21-步--首页课程与统计)、[完整演示与正常异常复现](miniapp.md#第-21-步--课程联动首页与统计复验) 以及本文件。
+
+### 测试与回归证据
+
+- 初次 TypeScript 编译在课程页出现 TS2347，补充生命周期返回类型后通过。首次沙箱连接回环 MySQL 被拒绝（10013），获准后在本机隔离库执行。最初 500 份练习均属于同卷，优化器采用 ix_practice_page，单卷索引断言失败。改为多卷样本并对单卷直接按时间和编号倒序取一条。全量复测 134 项通过。随后补充目标加载失败时阻止保存、删除来源考试后回到课程、归档课程试卷入口保护。
+- MySQL 8.4.13 通过同一事务连接的 SHOW SESSION STATUS LIKE 'Com_select' 取差值。教学周内 1 门课与 51 门课（额外 50 条当天课次）两组，首页均 9 次，全账号统计均 2 次，无来源考试的课程汇总均 11 次。计数含本人锁查询，不含会话鉴权与重复任务补写。课程和试卷统计筛选各增加一次归属校验。500 份练习中 400 份有回执，EXPLAIN 时间窗口命中 ix_submission_time，续答和单卷进度分别命中 ix_practice_status_page、ix_practice_paper_page。上述三条索引探针均无 filesort。多卷窗口排名仍需按本人记录量评估耗时。
+- 附录 B 四题依次答 B、A、正确、切线斜率，初始满分 2/3，待评 1，自评满分后 3/4。重练第 2 题选 C、A 后合计 4/5（80%），原卷已答 4/4。自评改为 0.25 后综合正确率 60%。验证同卷多交、同次重发、全待评、已判漏答、空库和空窗口、上海午夜、学期切换、课程与试卷归档、错题移出、跨账号和跨课程拒绝。
+- 编译小程序经微信 API 适配器访问回环 HTTP 和真实 MySQL。三题样卷从首页考试进课程、加入待办、交卷、稍后处理、完成、旧版错题重练后核对首页与课程待办。另一端先解除错题目标，旧提示完成返回 412，刷新后消失，任务未误完成。登录、课表、重复待办、考试冲突、题库改版、文本及文件导入、断网续答、判分与错题历史回归通过。
+- 最终验证使用 PowerShell 7、Java 17、Node 24 和 MySQL 8.4.13。TEMP、TMP、ScratchRoot 均为 D:/ZhiXu/.local/step21-tests，npm 使用本机离线缓存。运行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step21-tests -DbPort 13421 -HttpPort 18421`。客户端 48、Java 单元与 MVC 35、集成 37、解析样卷 15，合计 135 项通过，零跳过。两套空库 V1–V6 迁移成功，事务回滚探针 0 行，依赖锁、生产配置检查和单 JAR 健康 UP 通过。
+- `node scripts/contract/validate.mjs` 校验 59 条路径、97 个操作、86 个原型操作和 726 处示例。运行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 通过 28 份 WXML/WXS 和 7 份 WXSS。核对 UTF-8 和新增文档文件链接。证据在本机 .local/step21-verified.log、.local/mini-compiler/ 及 Maven target 测试报告。
+
+### 遗留问题、阻塞与下一步
+
+- 无已知本地功能阻塞。仍为游客 AppID，登录换码、双端竞争和时间切换使用测试适配器、独立请求或可控时钟。正式账号、合法 HTTPS 域名及 iOS / Android 真机上的返回栈、长列表和跨日切前台待实测。查询次数已验证，尚未测生产规模大题库、超长重复任务补齐和多卷排名的资源开销。
+- 第 22 步「隐私、删除与权限复核」盘点数据流、SDK、隐私说明和后台配置，补数据删除与注销回执，复测对象、任务、统计和缓存清理及跨账号权限。

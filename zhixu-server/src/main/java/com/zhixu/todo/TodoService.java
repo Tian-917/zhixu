@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.List;
 
 import com.zhixu.common.web.PageQuery;
 import com.zhixu.common.web.Revision;
@@ -27,7 +28,7 @@ import static com.zhixu.todo.TodoValues.*;
 public class TodoService {
     enum View { ACTIVE, TODAY, FUTURE, NO_DEADLINE, OVERDUE, COMPLETED, ALL }
 
-    record Todo(String id, String title, String note, String priority, String courseId, String paperId,
+    public record Todo(String id, String title, String note, String priority, String courseId, String paperId,
                 String wrongItemId, String seriesId, Instant occurrenceAt, Instant dueAt, Instant completedAt,
                 boolean overdue, long revision) implements Resource {}
 
@@ -59,6 +60,20 @@ public class TodoService {
         return new Todo(row.getString("id"), t.title(), t.note(), t.priority(), t.courseId(), t.paperId(),
                 t.wrongItemId(), row.getString("series_id"), instant(row, "occurrence_at"), due, done,
                 done == null && due != null && due.isBefore(now), row.getLong("revision"));
+    }
+
+    // The overview takes the owner lock before reading any cards.
+    public List<Todo> preview(long owner, Long course, Instant now) {
+        weekly.catchUp(owner, now.atZone(CAMPUS_ZONE).toLocalDate());
+        String scope = course == null ? """
+                 AND (course_id IS NULL OR course_id IN (
+                   SELECT c.id FROM course c JOIN semester s ON s.current_owner=c.user_id AND s.id=c.semester_id
+                   WHERE c.user_id=? AND c.archived_at IS NULL))
+                """ : " AND course_id=?";
+        return jdbc.query("""
+                SELECT * FROM todo WHERE user_id=? AND removed_at IS NULL AND completed_at IS NULL
+                """ + scope + " ORDER BY due_at IS NULL,due_at,id LIMIT 10",
+                (r, i) -> map(r, now), owner, course == null ? owner : course);
     }
 
     public Todo get(long owner, long id) {

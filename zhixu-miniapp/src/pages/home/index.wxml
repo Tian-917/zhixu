@@ -4,10 +4,10 @@
 </view>
 <account wx:if="{{!signed}}" />
 <block wx:else>
-  <view class="section bar">近期考试<navigator class="link" url="/pages/exams/index">查看月历与列表 ›</navigator></view>
-  <view wx:if="{{examLoading}}" class="panel hint">正在查考试…</view>
-  <view wx:elif="{{examError}}" class="panel error">{{examError}}　<text class="link" bindtap="refreshExams">重试</text></view>
-  <block wx:else>
+  <view wx:if="{{error}}" class="panel error">{{error}}　<text class="link" bindtap="refresh">重新加载首页</text></view>
+  <view wx:elif="{{loading}}" class="panel hint">正在更新学习日程…</view>
+  <block wx:if="{{date}}">
+    <view class="section bar">近期考试<navigator class="link" url="/pages/exams/index">查看月历与列表 ›</navigator></view>
     <view class="panel course" wx:for="{{exams}}" wx:key="id">
       <navigator url="{{item.course}}">
         <view class="bar">{{item.title}}<text class="link">{{item.label}}</text></view>
@@ -26,21 +26,34 @@
     </view>
   </navigator>
   <navigator wx:else class="row" open-type="switchTab" url="/pages/practice/index">查看进行中练习</navigator>
-  <view class="section bar">今日课程 <text class="hint">{{date}} {{week ? '· 第 ' + week + ' 周' : ''}}</text></view>
-  <view wx:if="{{loading}}" class="panel">正在查课表…</view>
-  <view wx:elif="{{message}}" class="panel">
-    {{message}}
-    <view class="actions">
-      <navigator class="link" url="/pages/semester/index">学期设置</navigator>
-      <text class="link" bindtap="refresh">刷新</text>
+  <block wx:if="{{date}}">
+    <view class="section bar">今日课程 <text class="hint">{{date}} {{week ? '· 第 ' + week + ' 周' : ''}}</text></view>
+    <view wx:if="{{message}}" class="panel">
+      {{message}}
+      <view class="actions">
+        <navigator class="link" url="/pages/semester/index">学期设置</navigator>
+        <text class="link" bindtap="refresh">刷新</text>
+      </view>
     </view>
-  </view>
-  <view wx:elif="{{!lessons.length}}" class="panel hint">今天没有排课</view>
-  <navigator wx:for="{{lessons}}" wx:key="scheduleId" class="panel course"
-    style="border-color:{{item.color || '#176955'}}" url="/pages/course/index?id={{item.courseId}}">
-    <view>{{item.startsAt}}–{{item.endsAt}}　{{item.courseName}}</view>
-    <view class="hint">{{item.location || '地点待定'}}　{{item.teacher || ''}} <text class="error" wx:if="{{item.conflictScheduleIds.length}}">时段冲突</text></view>
-  </navigator>
+    <view wx:elif="{{!lessons.length}}" class="panel hint">今天没有排课</view>
+    <navigator wx:for="{{lessons}}" wx:key="scheduleId" class="panel course"
+      style="border-color:{{item.color || '#176955'}}" url="/pages/course/index?id={{item.courseId}}">
+      <view>{{item.startsAt}}–{{item.endsAt}}　{{item.courseName}}</view>
+      <view class="hint">{{item.location || '地点待定'}}　{{item.teacher || ''}} <text class="error" wx:if="{{item.conflictScheduleIds.length}}">时段冲突</text></view>
+    </navigator>
+    <view class="section bar">近期未完成<navigator class="link" url="/pages/todos/index">全部待办 ›</navigator></view>
+    <navigator wx:for="{{todos}}" wx:key="id" class="row" url="{{item.target || '/pages/edit-todo/index?id=' + item.id}}">
+      <view>{{item.title}}<view class="hint {{item.overdue ? 'error' : ''}}">{{item.overdue ? '已逾期 · ' : ''}}{{item.due}}</view></view>
+      <text class="link">{{item.target ? '去复习' : '查看'}}</text>
+    </navigator>
+    <navigator wx:if="{{!todos.length}}" class="row" url="/pages/edit-todo/index">暂无待办 · 新建待办</navigator>
+    <view class="section bar">原卷进度<navigator class="link" url="/pages/statistics/index">学习统计 ›</navigator></view>
+    <view wx:if="{{!progress.length}}" class="panel hint">暂无数据</view>
+    <navigator wx:for="{{progress}}" wx:key="id" class="row" url="/pages/paper/index?review=1&id={{item.paperId}}">
+      <view>{{item.paperTitle}}<view class="hint">{{item.state}} · {{item.time}}</view></view>
+      <text class="link">已答 {{item.answeredCount}} / {{item.itemCount}}</text>
+    </navigator>
+  </block>
 </block>
 <view class="section">学习入口</view>
 <navigator class="row" open-type="switchTab" url="/pages/schedule/index">

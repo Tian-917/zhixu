@@ -31,6 +31,7 @@
     <view class="reference">我的作答　{{item.answer}}</view>
   </navigator>
   <button class="quiet" wx:if="{{next}}" disabled="{{busy}}" bindtap="more">更早作答</button>
+  <navigator class="quiet" wx:if="{{!entry.archived}}" url="/pages/edit-todo/index?courseId={{entry.courseId}}&wrongItemId={{entry.id}}">＋ 加入重练待办</navigator>
   <navigator class="quiet" url="/pages/course/index?id={{entry.courseId}}">返回课程</navigator>
   <button class="quiet danger" disabled="{{busy}}" bindtap="remove">移出错题本</button>
 </block>

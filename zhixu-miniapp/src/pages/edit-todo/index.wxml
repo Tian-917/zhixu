@@ -14,7 +14,7 @@
     <input maxlength="160" placeholder="例如 整理本周高数错题" value="{{title}}" data-field="title" bindinput="input"/>
     <view class="pair">
       <view><text class="field">所属课程</text>
-        <picker range="{{names}}" value="{{course}}" data-field="course" bindchange="input" disabled="{{todo && (todo.paperId || todo.wrongItemId)}}">
+        <picker range="{{names}}" value="{{course}}" data-field="course" bindchange="input" disabled="{{busy}}">
           <view class="choice">{{names[course]}} ▾</view>
         </picker>
       </view>
@@ -24,6 +24,13 @@
         </picker>
       </view>
     </view>
+    <block wx:if="{{course}}">
+      <text class="field">复习目标 · 可选</text>
+      <picker range="{{targets}}" range-key="title" value="{{target}}" data-field="target" bindchange="input" disabled="{{busy}}">
+        <view class="choice">{{targets[target].title}} ▾</view>
+      </picker>
+      <view class="hint" wx:if="{{targets.length === 1}}">本课暂无可练试卷或错题</view>
+    </block>
     <text class="field">备注</text>
     <textarea class="choice" style="width:100%;box-sizing:border-box" auto-height maxlength="10000" placeholder="选填" value="{{note}}" data-field="note" bindinput="input"/>
   </view>

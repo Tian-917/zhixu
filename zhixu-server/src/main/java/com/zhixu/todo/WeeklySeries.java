@@ -109,10 +109,11 @@ public class WeeklySeries {
                     AND t.occurrence_at=(SELECT MAX(x.occurrence_at) FROM todo x WHERE x.user_id=s.user_id AND x.series_id=s.id)
                 LEFT JOIN course c ON c.user_id=s.user_id AND c.id=s.course_id
                 LEFT JOIN semester m ON m.user_id=c.user_id AND m.id=c.semester_id
-                LEFT JOIN paper p ON p.user_id=s.user_id AND p.id=s.paper_id
+                LEFT JOIN wrong_item w ON w.user_id=s.user_id AND w.id=s.wrong_item_id
+                LEFT JOIN paper p ON p.user_id=s.user_id AND p.id=COALESCE(s.paper_id,w.paper_id)
                 WHERE s.user_id=? AND s.disabled_at IS NULL
                   AND (s.course_id IS NULL OR (c.archived_at IS NULL AND m.archived=0))
-                  AND (s.paper_id IS NULL OR (p.archived_at IS NULL AND p.current_version_id IS NOT NULL))
+                  AND (p.id IS NULL OR (p.archived_at IS NULL AND p.current_version_id IS NOT NULL))
                 """, (r, i) -> new Tail(map(r, i), instant(r, "occurrence_at"), r.getBoolean("closed")), owner);
         for (var tail : rows) {
             var next = LocalDateTime.ofInstant(tail.at(), CAMPUS_ZONE).plusWeeks(1);

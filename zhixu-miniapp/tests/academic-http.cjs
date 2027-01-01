@@ -108,8 +108,10 @@ exports.exercise = async session => {
   assert.equal(terms.items[0].id, other.id)
   assert.equal((await read('/semesters?cursor=' + terms.nextCursor)).items[0].id, semesterId)
   await select(other.id)
+  assert.equal((await read('/home')).semesterId, other.id)
   assert.equal((await read('/timetable?week=1')).lessons.length, 0)
   await select(semesterId)
+  assert.equal((await read('/home')).semesterId, semesterId)
   assert.deepEqual(await remove('/semesters/' + other.id, 3), { archived: false })
   const unassigned = { semesterId, name: '未排课' }
   const unused = await session.request('/courses', 'POST', unassigned, key)

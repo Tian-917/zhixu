@@ -238,6 +238,36 @@ class DatabaseSmokeIT {
                 SELECT user_id,121,paper_id,paper_version_id,id,question_type,position%7+1,'2027-03-04 12:30:00'
                 FROM question_version WHERE user_id=101 AND id>2000
                 """);
+        jdbc.update("""
+                INSERT INTO paper_version(id,user_id,paper_id,version_no,title,published_at)
+                SELECT 10000+id,user_id,id,1,title,UTC_TIMESTAMP(6) FROM paper
+                WHERE user_id=101 AND course_id=121 AND id>1000
+                """);
+        jdbc.update("""
+                INSERT INTO practice(id,user_id,course_id,paper_id,paper_version_id,mode,status,updated_at)
+                WITH RECURSIVE seq AS (SELECT 1 n UNION ALL SELECT n+1 FROM seq WHERE n<500)
+                SELECT 5000+n,101,121,IF(n<=5,421,1000+2*n),IF(n<=5,431,11000+2*n),
+                    'ORDERED',IF(n<=400,'SUBMITTED','IN_PROGRESS'),
+                    '2027-03-04 12:30:00' + INTERVAL n MINUTE FROM seq
+                """);
+        jdbc.update("""
+                INSERT INTO submission(user_id,practice_id,request_key,submitted_at)
+                SELECT user_id,id,CONCAT('stats-',id),updated_at FROM practice
+                WHERE user_id=101 AND status='SUBMITTED'
+                """);
+        assertIndex(jdbc, """
+                SELECT practice_id FROM submission WHERE user_id=101
+                  AND submitted_at>='2027-03-04 13:00:00' AND submitted_at<'2027-03-04 13:10:00'
+                """, "ix_submission_time");
+        assertIndex(jdbc, """
+                SELECT id FROM practice WHERE user_id=101 AND status='IN_PROGRESS'
+                ORDER BY updated_at DESC,id DESC LIMIT 1
+                """, "ix_practice_status_page");
+        assertIndex(jdbc, """
+                SELECT id FROM practice WHERE user_id=101 AND paper_id=421 AND mode<>'WRONG_RETRY'
+                ORDER BY updated_at DESC,id DESC LIMIT 1
+                """, "ix_practice_paper_page");
+
         String wrongPage = "SELECT id FROM wrong_item WHERE user_id=101 AND question_type='SHORT' ORDER BY ";
         assertIndex(jdbc, wrongPage + "wrong_count DESC,last_wrong_at DESC,id DESC LIMIT 20", "ix_wrong_type_frequency");
         assertIndex(jdbc, wrongPage + "last_wrong_at DESC,id DESC LIMIT 20", "ix_wrong_type_recent");

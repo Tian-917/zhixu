@@ -27,13 +27,13 @@ import static com.zhixu.course.AcademicSupport.*;
 @Service
 @Transactional
 public class ExamService {
-    enum Status { UPCOMING, IN_PROGRESS, ENDED, CANCELLED }
+    public enum Status { UPCOMING, IN_PROGRESS, ENDED, CANCELLED }
 
-    record Exam(String id, String title, String courseId, String courseName, String reviewPaperId,
+    public record Exam(String id, String title, String courseId, String courseName, String reviewPaperId,
                 Instant startsAt, Instant endsAt, String location, String seat, String note,
                 Instant cancelledAt, Status status, long remainingDays, boolean overlaps, long revision)
             implements Resource {}
-    record Next(Exam upcomingExam, List<Exam> ongoingExams) {}
+    public record Next(Exam upcomingExam, List<Exam> ongoingExams) {}
 
     private static final String SELECT = """
             SELECT e.*, c.name AS course_name, e.cancelled_at IS NULL AND EXISTS (
@@ -83,16 +83,21 @@ public class ExamService {
     }
 
     public Next next(long owner) {
-        var now = now();
+        return next(owner, now(), false);
+    }
+
+    public Next next(long owner, Instant now, boolean home) {
         var time = utc(now);
         var active = SELECT + """
                  AND e.cancelled_at IS NULL AND c.archived_at IS NULL
                  AND (e.course_id IS NULL OR EXISTS (
                    SELECT 1 FROM semester s WHERE s.user_id=e.user_id AND s.id=c.semester_id AND s.archived=0))
                 """;
+        if (home) active += " AND (e.course_id IS NULL OR c.semester_id IN"
+                + " (SELECT id FROM semester WHERE current_owner=e.user_id))";
         var upcoming = jdbc.query(active + " AND e.starts_at>?" + ORDER + " LIMIT 1",
                 (r, i) -> map(r, now), owner, time);
-        var ongoing = jdbc.query(active + " AND e.starts_at<=? AND e.ends_at>?" + ORDER,
+        var ongoing = jdbc.query(active + " AND e.starts_at<=? AND e.ends_at>?" + ORDER + (home ? " LIMIT 10" : ""),
                 (r, i) -> map(r, now), owner, time, time);
         return new Next(upcoming.isEmpty() ? null : upcoming.get(0), ongoing);
     }

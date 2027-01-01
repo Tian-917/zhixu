@@ -31,8 +31,8 @@ import static com.zhixu.course.AcademicSupport.*;
 @Service
 @Transactional
 public class PracticeService {
-    enum Status { IN_PROGRESS, SUBMITTED }
-    record Practice(String id, String courseId, String paperId, String paperVersionId, String paperTitle,
+    public enum Status { IN_PROGRESS, SUBMITTED }
+    public record Practice(String id, String courseId, String paperId, String paperVersionId, String paperTitle,
                     String mode, Status status, int currentPosition, int itemCount, int answeredCount,
                     long revision, Instant updatedAt) implements Resource {}
     // This projection deliberately has no reference answer, source, rule or explanation.
@@ -72,6 +72,42 @@ public class PracticeService {
                 r.getString("paper_version_id"), r.getString("title"), r.getString("mode"),
                 Status.valueOf(r.getString("status")), r.getInt("current_position"), r.getInt("total"),
                 r.getInt("answered"), r.getLong("revision"), instant(r, "updated_at"));
+    }
+
+    public Practice resume(long owner) {
+        return jdbc.query(SELECT + """
+                 AND p.status='IN_PROGRESS' AND EXISTS (
+                   SELECT 1 FROM course c JOIN semester s ON s.current_owner=c.user_id AND s.id=c.semester_id
+                   WHERE c.user_id=p.user_id AND c.id=p.course_id AND c.archived_at IS NULL)
+                 ORDER BY p.updated_at DESC,p.id DESC LIMIT 1
+                """, PracticeService::map, owner).stream().findFirst().orElse(null);
+    }
+
+    // Rank only lightweight practice keys. Resolve item counts for the winning rows.
+    public List<Practice> progress(long owner, String course, String paper, boolean currentTerm) {
+        // Statistics has already checked the selected paper belongs to the course.
+        if (paper != null && !currentTerm) {
+            return jdbc.query(SELECT + """
+                     AND p.paper_id=? AND p.mode<>'WRONG_RETRY'
+                     ORDER BY p.updated_at DESC,p.id DESC LIMIT 1
+                    """, PracticeService::map, owner, id(paper));
+        }
+        var args = new ArrayList<Object>();
+        args.add(owner);
+        args.add(owner);
+        String scope = "";
+        if (course != null) { scope += " AND x.course_id=?"; args.add(id(course)); }
+        if (paper != null) { scope += " AND x.paper_id=?"; args.add(id(paper)); }
+        if (currentTerm) scope += """
+                 AND EXISTS (SELECT 1 FROM course c JOIN semester s ON s.current_owner=c.user_id AND s.id=c.semester_id
+                    WHERE c.user_id=x.user_id AND c.id=x.course_id AND c.archived_at IS NULL)
+                """;
+        return jdbc.query(SELECT + """
+                 AND p.id IN (SELECT ranked.id FROM (
+                    SELECT x.id,ROW_NUMBER() OVER (PARTITION BY x.paper_id ORDER BY x.updated_at DESC,x.id DESC) AS rn
+                    FROM practice x WHERE x.user_id=? AND x.mode<>'WRONG_RETRY'
+                """ + scope + ") ranked WHERE ranked.rn=1) ORDER BY p.updated_at DESC,p.id DESC"
+                + (currentTerm ? " LIMIT 3" : ""), PracticeService::map, args.toArray());
     }
 
     public PageQuery.Page<Practice> list(long owner, String course, String paper, Status status, PageQuery page) {
@@ -120,7 +156,7 @@ public class PracticeService {
                         WHERE user_id=? AND id=?
                         """, (r, i) -> new Target(r.getLong(1), r.getLong(2), r.getLong(3)), owner, wrong)
                         .stream().findFirst().orElseThrow(NOT_FOUND::failure);
-                return createRun(owner, target.paper(), mode, null, target.version(), target.question());
+                return createRun(owner, target.paper(), mode, null, target.version(), target.question(), wrong);
             }, practice -> get(owner, practice));
         }
         boolean filter = "BY_TYPE".equals(mode);
@@ -132,17 +168,17 @@ public class PracticeService {
         long paper = id(field(body, "paperId", null, 19));
         var input = filter ? List.of(mode, paper, type) : List.of(mode, paper);
         return support.create(owner, "startPractice", key, input,
-                () -> createRun(owner, paper, mode, type, null, null), practice -> get(owner, practice));
+                () -> createRun(owner, paper, mode, type, null, null, null), practice -> get(owner, practice));
     }
 
-    private long createRun(long owner, long paper, String mode, String type, Long pinnedVersion, Long question) {
+    private long createRun(long owner, long paper, String mode, String type, Long pinnedVersion, Long question, Long wrong) {
         var p = papers.get(owner, paper);
         papers.requireActive(owner, p);
         if (p.currentVersionId() == null) throw STATE_CONFLICT.failure();
         long version = pinnedVersion == null ? id(p.currentVersionId()) : pinnedVersion;
         long practice = support.insert("""
-                INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode) VALUES(?,?,?,?,?)
-                """, owner, id(p.courseId()), paper, version, mode);
+                INSERT INTO practice(user_id,course_id,paper_id,paper_version_id,mode,source_wrong_id) VALUES(?,?,?,?,?,?)
+                """, owner, id(p.courseId()), paper, version, mode, wrong);
         // Window numbers are persisted once, including after filtering non-adjacent questions.
         String order = "RANDOM".equals(mode) ? "RAND(), q.id" : "q.position";
         if (jdbc.update("""

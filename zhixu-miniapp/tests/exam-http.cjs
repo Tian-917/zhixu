@@ -95,7 +95,7 @@ exports.exercise = async session => {
   await rejects(read('/exams' + cursor + '&status=UPCOMING'), 400, 'INVALID_CURSOR')
   assert.equal((await next()).upcomingExam.id, across.id)
   const home = page('home')
-  await home.refreshExams()
+  await home.refresh()
   assert.equal(home.data.exams[0].id, across.id)
   assert.equal(home.data.upcoming, true)
   home.onHide()

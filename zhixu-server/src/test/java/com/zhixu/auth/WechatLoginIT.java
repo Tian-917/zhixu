@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit;
 
 import com.zhixu.parser.DraftService;
 import com.zhixu.practice.GradingService;
+import com.zhixu.overview.OverviewService;
+import com.zhixu.overview.StatisticsService;
 import com.zhixu.parser.TextDraftCleanup;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.AfterEach;
@@ -407,6 +409,70 @@ class WechatLoginIT {
                 SELECT user_id,id,'高数' FROM semester WHERE current_owner=?
                 """, owner);
         return jdbc.queryForObject("SELECT id FROM course WHERE user_id=?", String.class, owner);
+    }
+
+    private int selects() {
+        return jdbc.queryForObject("SHOW SESSION STATUS LIKE 'Com_select'", (r, i) -> r.getInt(2));
+    }
+
+    @Test
+    void overviewQueryCountAndShanghaiRollover(@Autowired TransactionTemplate transactions,
+            @Autowired OverviewService overview, @Autowired StatisticsService statistics) throws Exception {
+        var token = token("overview-21");
+        var empty = checked(get("/home", token), 200);
+        assertTrue(empty.get("semesterId").isNull());
+        assertTrue(empty.get("todos").isEmpty());
+        assertTrue(empty.get("paperProgress").isEmpty());
+        var course = examCourse(token);
+        long owner = jdbc.queryForObject("SELECT user_id FROM course WHERE id=?", Long.class, course);
+        long term = jdbc.queryForObject("SELECT semester_id FROM course WHERE id=?", Long.class, course);
+        jdbc.update("INSERT INTO lesson_slot VALUES (?,?,1,'08:00','08:45')", owner, term);
+        jdbc.update("""
+                INSERT INTO schedule(user_id,semester_id,course_id,weekday,start_slot,end_slot,start_week,end_week,week_pattern)
+                VALUES (?,?,?,1,1,1,1,18,'ALL')
+                """, owner, term, course);
+        jdbc.update("INSERT INTO todo(user_id,course_id,title,due_at) VALUES (?,?,'高数','2027-09-06 15:59:59')",
+                owner, course);
+        stub.now = Instant.parse("2027-09-06T15:59:59Z");
+        var home = checked(get("/home", token), 200);
+        assertEquals("2027-09-06", home.get("today").asString());
+        assertEquals(course, home.at("/lessons/0/courseId").asString());
+        assertFalse(home.at("/todos/0/overdue").asBoolean());
+        stub.now = stub.now.plusSeconds(1);
+        home = checked(get("/home", token), 200);
+        assertEquals("2027-09-07", home.get("today").asString());
+        assertTrue(home.get("lessons").isEmpty());
+        assertTrue(home.at("/todos/0/overdue").asBoolean());
+
+        transactions.executeWithoutResult(tx -> {
+            for (int size : List.of(1, 51)) {
+                if (size > 1) jdbc.update("""
+                        INSERT INTO course(user_id,semester_id,name)
+                        WITH RECURSIVE seq AS (SELECT 1 n UNION ALL SELECT n+1 FROM seq WHERE n<50)
+                        SELECT ?,?,CONCAT('课',n) FROM seq
+                        """, owner, term);
+                if (size > 1) jdbc.update("""
+                        INSERT INTO schedule(user_id,semester_id,course_id,weekday,start_slot,end_slot,start_week,end_week,week_pattern)
+                        SELECT user_id,semester_id,id,2,1,1,1,18,'ALL' FROM course WHERE user_id=? AND id<>?
+                        """, owner, course);
+                int a = selects();
+                assertEquals(size-1, overview.home(owner).lessons().size());
+                int b = selects();
+                statistics.read(owner, null, null, null, null);
+                int c = selects();
+                overview.course(owner, Long.parseLong(course), null);
+                int d = selects();
+                System.out.printf("Step21 courses=%d home=%d statistics=%d course=%d%n", size, b-a, c-b, d-c);
+                assertEquals(9, b-a);
+                assertEquals(2, c-b);
+                assertEquals(11, d-c);
+            }
+        });
+        jdbc.update("UPDATE course SET archived_at=UTC_TIMESTAMP() WHERE id=?", course);
+        assertTrue(checked(get("/home", token), 200).get("todos").isEmpty());
+        var summary = checked(get("/courses/" + course + "/summary", token), 200);
+        assertEquals(1, summary.get("todos").size());
+        assertEquals(1, summary.get("schedules").size());
     }
 
     @Test
@@ -974,6 +1040,45 @@ class WechatLoginIT {
     }
 
     @Test
+    void samePaperMultipleSubmissionsKeepLatestProgressAndDistinctMistakes() throws Exception {
+        var token = token("statistics-progress");
+        var paper = publishSample(token, SAMPLE);
+        var first = begin(token, paper, "SHORT");
+        var firstId = first.at("/practice/id").asString();
+        var submit = """
+                {"expectedRevision":1,"acceptUnanswered":true}
+                """;
+        checked(request("POST", "/practices/" + firstId + "/submit", token, submit, "stats-pending-21"), 200);
+        var path = "/statistics?paperId=" + paper;
+        var pending = checked(get(path, token), 200);
+        assertTrue(pending.get("hasData").asBoolean());
+        assertTrue(pending.get("correctRate").isNull());
+        assertEquals(1, pending.get("pendingSelfItems").intValue());
+        for (int i = 0; i < 2; i++) {
+            var run = checked(request("POST", "/practices", token, """
+                    {"mode":"ORDERED","paperId":"%s"}
+                    """.formatted(paper), "stats-ordered-21-" + i), 201);
+            String id = run.at("/practice/id").asString();
+            checked(request("POST", "/practices/" + id + "/submit", token, submit, "stats-submit-21-" + i), 200);
+            var stats = checked(get(path, token), 200);
+            assertEquals(i + 2, stats.get("submittedPractices").intValue());
+            assertEquals(3 * (i + 1), stats.get("gradedItems").intValue());
+            assertEquals(0, stats.get("answeredItems").intValue());
+            assertEquals(3, stats.get("wrongItems").intValue());
+            assertEquals(id, stats.at("/latestPaperPractice/id").asString());
+        }
+        var next = begin(token, paper, "SINGLE");
+        assertEquals(200, answer(token, next, 0, """
+                {"optionKeys":["B"]}
+                """).statusCode());
+        var stats = checked(get(path, token), 200);
+        assertEquals(3, stats.get("submittedPractices").intValue());
+        assertEquals(1, stats.get("paperProgress").size());
+        assertEquals("IN_PROGRESS", stats.at("/paperProgress/0/status").asString());
+        assertEquals(1, stats.at("/paperProgress/0/answeredCount").intValue());
+    }
+
+    @Test
     void appendixBConcurrentSubmissionRollbackHistoryAndCorrection(
             @Autowired GradingService grading, @Autowired TransactionTemplate transactions) throws Exception {
         var token = token("appendix-b");
@@ -1032,6 +1137,20 @@ class WechatLoginIT {
         assertEquals(3, initial.get("gradedMaxScore").intValue());
         assertEquals(0.6667, initial.get("correctRate").doubleValue());
         assertEquals(1, initial.get("pendingSelfCount").intValue());
+        var stats = "/statistics?paperId=" + paper;
+        var ungraded = checked(get(stats, token), 200);
+        assertEquals(1, ungraded.get("submittedPractices").intValue());
+        assertEquals(4, ungraded.get("answeredItems").intValue());
+        assertEquals(1, ungraded.get("pendingSelfItems").intValue());
+        assertEquals(0.6667, ungraded.get("correctRate").doubleValue());
+        var instant = initial.at("/submission/submittedAt").asString();
+        assertEquals(ungraded, checked(get(stats + "&from=" + instant, token), 200));
+        var before = checked(get(stats + "&to=" + instant, token), 200);
+        assertFalse(before.get("hasData").asBoolean());
+        assertTrue(before.get("correctRate").isNull());
+        assertEquals(ungraded.get("paperProgress"), before.get("paperProgress"));
+        error(get(stats + "&from=" + instant + "&to=" + instant, token), 400, "VALIDATION_ERROR");
+        error(get(stats, other), 404, "NOT_FOUND");
         assertEquals("PENDING_SELF", initial.at("/items/3/grade/status").asString());
         assertTrue(initial.at("/items/3/grade/score").isNull());
         var self = "/grades/" + initial.at("/items/3/grade/id").asString();
@@ -1050,6 +1169,7 @@ class WechatLoginIT {
         assertEquals(3, updated.get("gradedScore").intValue());
         assertEquals(4, updated.get("gradedMaxScore").intValue());
         assertEquals(0.75, updated.get("correctRate").doubleValue());
+        assertEquals(0.75, checked(get(stats, token), 200).get("correctRate").doubleValue());
         assertEquals(1, updated.get("wrongItems").intValue());
         assertTrue(receipts.contains(request("POST", submit, token, body, "retry-step19-timeout").body()));
         assertEquals(updated, json.readTree(get(result, token).body()));
@@ -1066,6 +1186,12 @@ class WechatLoginIT {
         var single = json.readTree(get(next + "/result", token).body());
         assertEquals(4, updated.get("fullScoreItems").intValue() + single.get("fullScoreItems").intValue());
         assertEquals(5, updated.get("gradedItems").intValue() + single.get("gradedItems").intValue());
+        var combined = checked(get(stats, token), 200);
+        assertEquals(2, combined.get("submittedPractices").intValue());
+        assertEquals(0.8, combined.get("correctRate").doubleValue());
+        assertEquals(1, combined.get("wrongItems").intValue());
+        assertEquals(Long.toString(practice), combined.at("/latestPaperPractice/id").asString());
+        assertEquals(4, combined.at("/paperProgress/0/answeredCount").intValue());
         var path = "/papers/" + paper;
         var changed = SAMPLE.replace("偶函数", "奇函数").replace("cos(x)", "x³").replace("[\"A\",\"C\"]", "[\"B\",\"C\",\"D\"]");
         assertEquals(200, request("PUT", path + "/draft", token, changed, "\"3\"").statusCode());
@@ -1073,6 +1199,7 @@ class WechatLoginIT {
         assertEquals(updated, json.readTree(get(result, token).body()));
         assertEquals(200, request("PUT", self, token, "{\"score\":0.25}", "\"2\"").statusCode());
         assertEquals(2.25, json.readTree(get(result, token).body()).get("gradedScore").doubleValue());
+        assertEquals(0.6, checked(get(stats, token), 200).get("correctRate").doubleValue());
         assertEquals(200, request("PUT", self, token, "{\"score\":0}", "\"3\"").statusCode());
         assertEquals(2, jdbc.queryForObject("SELECT SUM(wrong_count) FROM wrong_item WHERE user_id=?", Integer.class, owner));
         assertEquals(200, request("PUT", self, token, full, "\"4\"").statusCode());

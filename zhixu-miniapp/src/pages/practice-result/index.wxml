@@ -7,6 +7,12 @@
     <view class="title">{{score}}</view>
     <view>{{rate}}</view>
   </view>
+  <view class="panel" wx:if="{{matches.length && !deferred}}">
+    <view class="bar">已练习对应目标<text class="link" bindtap="later">稍后</text></view>
+    <view class="bar" wx:for="{{matches}}" wx:key="id">{{item.title}}
+      <button class="quiet" disabled="{{busy}}" data-id="{{item.id}}" bindtap="complete">标记完成</button>
+    </view>
+  </view>
   <view class="actions">
     <button class="quiet" disabled="{{!pending}}" data-group="pending" bindtap="select">待自评 {{pending}}</button>
     <button class="quiet" disabled="{{!wrong}}" data-group="wrong" bindtap="select">看错题 {{wrong}}</button>

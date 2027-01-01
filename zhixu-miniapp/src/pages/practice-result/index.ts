@@ -21,6 +21,7 @@ function detail(row: Row) {
 }
 
 const empty = {
+  matches: [] as Result['matchingTodos'], deferred: false,
   busy: false, error: '', notice: '', title: '', courseId: '', score: '', rate: '', pending: 0, missed: 0,
   wrong: 0, index: 0, input: '', expanded: false, row: null as ReturnType<typeof detail> | null,
   cards: [] as { id: string, label: string, wrong: boolean }[],
@@ -45,7 +46,7 @@ Page({
     return ready
   },
   returning: false,
-  onHide() { this.returning = this.rows.some((row: Row) => !!row.wrongItemId) },
+  onHide() { this.returning = this.rows.length > 0 },
   onShow(): Promise<void> | undefined {
     if (!this.returning) return
     this.returning = false
@@ -77,7 +78,7 @@ Page({
     this.rows = result.items
     const { gradedItems, fullScoreItems, gradedScore, gradedMaxScore, correctRate } = result
     this.setData({
-      title: result.practice.paperTitle, courseId: result.practice.courseId,
+      matches: result.matchingTodos || [], title: result.practice.paperTitle, courseId: result.practice.courseId,
       score: gradedItems ? '已判 ' + gradedScore + ' / ' + gradedMaxScore + ' 分' : '暂无已判得分',
       rate: correctRate === null ? '暂无正确率' : '正确率 ' + Math.round(correctRate * 10000) / 100 +
         '% · 满分 ' + fullScoreItems + ' / ' + gradedItems + ' 题',
@@ -86,6 +87,24 @@ Page({
         wrong: r.grade.score !== null && r.grade.score < r.item.maxScore })),
     })
     this.showRow(this.data.index)
+  },
+  later() { this.setData({ deferred: true }) },
+  async complete(e: WechatMiniprogram.TouchEvent) {
+    const match = this.data.matches.find(t => t.id === e.currentTarget.dataset.id)
+    if (!match || this.data.busy) return
+    const generation = ++this.generation
+    this.setData({ busy: true, error: '' })
+    try {
+      await change('/todos/' + match.id, 'PUT', { completed: true }, match.revision)
+      if (generation === this.generation) {
+        this.setData({ matches: this.data.matches.filter(t => t.id !== match.id) })
+        wx.showToast({ title: '待办已完成' })
+      }
+    } catch (error) {
+      if (generation === this.generation) this.setData({ error: '请刷新核对待办。' + feedback(error) })
+    } finally {
+      if (generation === this.generation) this.setData({ busy: false })
+    }
   },
   // Only send a single full question over the setData bridge.
   showRow(index: number) {

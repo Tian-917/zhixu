@@ -3,7 +3,7 @@ import { Course, Exam, ExamInput } from '../../api/contracts'
 import { Card, card } from '../../api/exam'
 import { ApiError } from '../../api/http'
 import { session } from '../../api/session'
-import { deadline, localMinute } from '../../api/todo'
+import { deadline, localMinute, paperChoices } from '../../api/todo'
 
 function instant(date: string, time: string, original?: string) {
   return original && localMinute(original) === date + ' ' + time ? original : deadline(date, time)
@@ -11,6 +11,7 @@ function instant(date: string, time: string, original?: string) {
 
 Page({
   data: {
+    papers: [] as { title: string, paperId: string | null }[], paper: 0,
     exam: null as Card | null, busy: false, ready: false, editing: false, error: '',
     conflicts: [] as string[], names: [] as string[], course: -1, title: '', location: '', seat: '', note: '',
     startDay: '', endDay: '', startTime: '09:00', endTime: '11:00',
@@ -41,6 +42,7 @@ Page({
       }
       this.courses = courses
       const course = courses.findIndex(c => c.id === (exam?.courseId || this.courseId))
+      await this.choices(course, exam?.reviewPaperId)
       const start = exam ? localMinute(exam.startsAt) : this.date + ' 09:00'
       const end = exam ? localMinute(exam.endsAt) : this.date + ' 11:00'
       this.setData({ ready: true, editing: !exam, exam: exam && card(exam), course,
@@ -51,12 +53,27 @@ Page({
     finally { this.setData({ busy: false }) }
   },
   edit() { this.setData({ editing: true, error: '', conflicts: [] }) },
-  input(e: WechatMiniprogram.Input | WechatMiniprogram.PickerChange) {
-    if (this.data.busy) return
+  async choices(course: number, selected?: string | null) {
+    const rows = await paperChoices(this.courses[course]?.id || '', list)
+    const papers: typeof this.data.papers = [{ title: '不绑定复习卷', paperId: null },
+      ...rows.map(r => ({ title: r.title + ' #' + r.paperId, paperId: r.paperId }))]
+    if (selected && !rows.some(r => r.paperId === selected)) {
+      papers.push({ title: '原卷不可练，可重新选择', paperId: selected })
+    }
+    this.setData({ papers, paper: selected ? papers.findIndex(r => r.paperId === selected) : 0 })
+  },
+  async input(e: WechatMiniprogram.Input | WechatMiniprogram.PickerChange) {
     const field = e.currentTarget.dataset.field
     const value = String(e.detail.value)
+    if (field === 'course' && (this.data.busy || this.data.course === Number(value) && this.data.papers.length)) return
     if (field === 'startDay' && this.data.startDay === this.data.endDay) this.setData({ endDay: value })
-    this.setData({ [field]: field === 'course' ? Number(value) : value, conflicts: [], error: '' })
+    this.setData({ [field]: field === 'course' || field === 'paper' ? Number(value) : value, conflicts: [], error: '' })
+    if (field === 'course') {
+      this.setData({ busy: true, paper: 0, papers: [] })
+      try { await this.choices(Number(value)) }
+      catch (error) { this.setData({ error: feedback(error) + '，请重新选择课程' }) }
+      finally { this.setData({ busy: false }) }
+    }
   },
   save() { return this.submit(false) },
   confirmOverlap() {
@@ -68,12 +85,13 @@ Page({
     const exam = d.exam
     const course = this.courses[d.course]
     const restoring = !d.editing && exam?.status === 'CANCELLED'
+    if (course && !d.papers.length && !restoring) return this.setData({ error: '请重新选择课程加载复习卷' })
     if (!course && !restoring) return this.setData({ error: '请选择课程' })
     if (!d.title.trim()) return this.setData({ error: '请填写考试名称' })
     this.setData({ busy: true, error: '' })
     try {
       const input: ExamInput = { title: d.title.trim(), courseId: course?.id,
-        reviewPaperId: course?.id === exam?.courseId ? exam?.reviewPaperId || null : null,
+        reviewPaperId: d.papers[d.paper]?.paperId || null,
         startsAt: instant(d.startDay, d.startTime, exam?.startsAt), endsAt: instant(d.endDay, d.endTime, exam?.endsAt),
         location: d.location.trim() || null, seat: d.seat.trim() || null, note: d.note.trim() || null }
       if (Date.parse(input.endsAt) <= Date.parse(input.startsAt)

@@ -1,3 +1,7 @@
+import { CourseSummary, task } from '../../api/overview'
+import { ApiError } from '../../api/http'
+import { card } from '../../api/exam'
+import { statuses } from '../../api/paper'
 import { session } from '../../api/session'
 import { change, confirmRemoval, Creation, feedback, list, weekdays } from '../../api/academic'
 import { Course, Removal, Schedule, Semester } from '../../api/contracts'
@@ -8,22 +12,24 @@ const empty = { weekday: 1, startSlot: '1', endSlot: '1', startWeek: '1', endWee
 
 Page({
   data: {
-    busy: false, error: '', term: null as Semester | null, course: null as Course | null,
+    summary: null as CourseSummary | null, statuses, exams: [] as ReturnType<typeof card>[],
+    tasks: [] as ReturnType<typeof task>[], busy: false, error: '', term: null as Semester | null, course: null as Course | null,
     rows: [] as Schedule[], editing: false, form: blank, slotForm: empty,
     opened: false, selected: null as Schedule | null, weekdays,
     labels: ['每周', '单周', '双周'], colors: ['#176955', '#4363A3', '#9B5D29', '#834E89', '#A64156'],
   },
-  id: '',
+  id: '', examId: '',
   semesterId: '',
   creation: new Creation(),
-  onLoad(query: Record<string, string | undefined>) {
+  onLoad(query: Record<string, string | undefined>): Promise<void> {
+    this.examId = query.examId || ''
     this.id = query.id || ''
     this.semesterId = query.semesterId || ''
     this.creation = new Creation()
-    this.refresh()
+    return this.refresh()
   },
-  onShow() {
-    if (!this.data.term && !this.data.busy) this.refresh()
+  onShow(): Promise<void> | undefined {
+    if (!this.data.busy && (!this.data.term || (!this.data.editing && !this.data.opened))) return this.refresh()
   },
   async run(action: () => Promise<void>) {
     if (this.data.busy) return
@@ -32,13 +38,26 @@ Page({
     catch (error) { this.setData({ error: feedback(error) }) }
     finally { this.setData({ busy: false }) }
   },
-  refresh() { void this.run(() => this.load()) },
+  refresh(): Promise<void> { return this.run(() => this.load()) },
   async load() {
-    const course = this.id ? await session.request<Course>('/courses/' + encodeURIComponent(this.id)) : null
+    const source = this.examId ? '?examId=' + encodeURIComponent(this.examId) : ''
+    const path = '/courses/' + encodeURIComponent(this.id) + '/summary'
+    let summary: CourseSummary | null = null
+    if (this.id) {
+      try { summary = await session.request<CourseSummary>(path + source) }
+      catch (error) {
+        // The source exam may have moved or been deleted while its editor was open.
+        if (!source || !(error instanceof ApiError) || error.status !== 404) throw error
+        this.examId = ''
+        summary = await session.request<CourseSummary>(path)
+      }
+    }
+    const course = summary?.course || null
     const semesterId = course?.semesterId || this.semesterId
     const term = semesterId ? await session.request<Semester>('/semesters/' + encodeURIComponent(semesterId))
       : (await list<Semester>('/semesters')).find(t => t.isCurrent) || null
-    const rows = course ? await list<Schedule>('/courses/' + course.id + '/schedules') : []
+    const rows = summary?.schedules || []
+    this.setData({ summary, tasks: summary?.todos.map(task) || [], exams: summary?.exams.map(card) || [] })
     this.setData({ course, term, rows, editing: !course, opened: false, selected: null,
       form: course ? { name: course.name, teacher: course.teacher || '', location: course.location || '',
         color: course.color || '' } : { ...blank } })

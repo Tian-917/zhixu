@@ -3,7 +3,7 @@
 <view wx:if="{{error}}" class="error">{{error}}<button class="quiet" bindtap="reload">重新读取</button></view>
 <block wx:if="{{paper}}">
   <view class="hero">
-    <view class="kicker">{{course}} · {{paper.archivedAt ? '已归档' : '仅本人可见'}}</view>
+    <navigator url="/pages/course/index?id={{paper.courseId}}" class="kicker">{{course}} › · {{courseArchived ? '课程或学期已归档' : paper.archivedAt ? '已归档' : '仅本人可见'}}</navigator>
     <view class="title">{{selected.title || paper.title}}</view>
     <view>{{selected.questionCount}} 题　{{total}} 分　{{self}} 题需自评</view>
   </view>
@@ -11,16 +11,17 @@
     <text wx:for="{{versions}}" wx:key="id" class="chip {{selected.id === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="select">V{{item.versionNo}} · {{item.id === paper.currentVersionId ? '当前' : item.publishedAt ? '历史' : '草稿'}}</text>
   </view>
   <view class="hint">{{summary}}</view>
-  <block wx:if="{{!paper.archivedAt}}">
+  <block wx:if="{{!paper.archivedAt && !courseArchived}}">
     <button wx:if="{{selected.id === paper.draftVersionId}}" class="primary" bindtap="publish" disabled="{{busy || !rows.length}}">发布供本人练习</button>
     <block wx:elif="{{selected.id === paper.currentVersionId}}">
+      <navigator class="link" url="/pages/edit-todo/index?courseId={{paper.courseId}}&paperId={{paper.id}}">＋ 加入待办</navigator>
       <picker range="{{modes}}" value="{{mode}}" bindchange="chooseMode" disabled="{{busy}}">
         <view class="choice">练习方式　{{modes[mode]}} ▾</view>
       </picker>
       <button class="primary" bindtap="start" disabled="{{busy || !rows.length}}">开始{{modes[mode]}}</button>
     </block>
   </block>
-  <view class="bar">
+  <view class="bar" wx:if="{{!courseArchived}}">
     <navigator class="link" wx:if="{{!paper.archivedAt && !busy && (selected.id === paper.draftVersionId || !paper.draftVersionId && selected.id === paper.currentVersionId)}}" url="/pages/paper-edit/index?id={{paper.id}}">{{paper.draftVersionId ? '编辑草稿' : '编辑为新版'}}</navigator>
     <text class="link" wx:if="{{selected}}" bindtap="copy">复制为新草稿</text>
     <text class="link" bindtap="archive">{{paper.archivedAt ? '恢复试卷' : '归档'}}</text>

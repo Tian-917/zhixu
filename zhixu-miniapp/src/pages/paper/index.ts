@@ -1,5 +1,5 @@
 import { change, confirmRemoval, Creation, list } from '../../api/academic'
-import { Course } from '../../api/contracts'
+import { Course, Semester } from '../../api/contracts'
 import { Detail, Paper, Practice, Run, Version, names, types, paperError, preview, previewPages } from '../../api/paper'
 import { session } from '../../api/session'
 
@@ -8,9 +8,9 @@ Page({
     paper: null as Paper | null, versions: [] as Version[], selected: null as Version | null,
     part: 0, parts: 1, rows: [] as ReturnType<typeof preview>[], history: [] as Practice[],
     modes: ['顺序练习', '随机练习'], mode: 0,
-    course: '', instructions: '', busy: false, error: '', total: '', self: 0, summary: '', reveal: false,
+    course: '', courseArchived: false, instructions: '', busy: false, error: '', total: '', self: 0, summary: '', reveal: false,
   },
-  available: [] as typeof types, path: '', creation: new Creation(),
+  review: false, available: [] as typeof types, path: '', creation: new Creation(),
   pages: [] as ReturnType<typeof previewPages>,
   turn(e: WechatMiniprogram.TouchEvent) {
     const part = this.data.part + Number(e.currentTarget.dataset.step)
@@ -20,6 +20,7 @@ Page({
     }
   },
   onLoad(query: Record<string, string | undefined>): void {
+    this.review = query.review === '1'
     this.path = '/papers/' + encodeURIComponent(query.id || '')
     this.creation = new Creation()
   },
@@ -39,8 +40,10 @@ Page({
       session.request<Course>('/courses/' + paper.courseId), list<Version>(this.path + '/versions'),
       list<Practice>('/practices?paperId=' + paper.id),
     ])
-    if (versions.length) await this.showVersion(versions[0].id)
-    this.setData({ paper, versions, history, course: course.name })
+    const courseArchived = !!course.archivedAt ||
+      (await session.request<Semester>('/semesters/' + course.semesterId)).archived
+    if (versions.length) await this.showVersion(this.review && paper.currentVersionId || versions[0].id)
+    this.setData({ paper, versions, history, course: course.name, courseArchived })
   },
   async showVersion(id: string) {
     const detail = await session.request<Detail>(this.path + '/versions/' + id)

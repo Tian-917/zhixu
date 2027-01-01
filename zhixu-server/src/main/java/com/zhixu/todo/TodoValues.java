@@ -75,7 +75,8 @@ class TodoValues {
         long course = id(t.courseId());
         support.requireActive(owner, course, t.paperId());
         if (t.wrongItemId() != null && jdbc.queryForList("""
-                SELECT id FROM wrong_item WHERE user_id=? AND course_id=? AND id=?
+                SELECT w.id FROM wrong_item w JOIN paper p ON p.user_id=w.user_id AND p.id=w.paper_id
+                WHERE w.user_id=? AND w.course_id=? AND w.id=? AND p.archived_at IS NULL
                 """, Long.class, owner, course, id(t.wrongItemId())).isEmpty()) throw NOT_FOUND.failure();
     }
 }

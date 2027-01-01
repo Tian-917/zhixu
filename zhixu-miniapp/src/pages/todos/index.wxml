@@ -22,6 +22,8 @@
     <view class="hint {{item.overdue ? 'danger' : ''}}">{{item.done ? '已完成 · ' : item.overdue ? '逾期 · ' : ''}}{{item.due}}</view>
   </navigator>
   <view class="control">
+    <navigator wx:if="{{item.url}}" class="link" url="{{item.url}}">去复习 ›</navigator>
+    <navigator wx:elif="{{item.courseId}}" class="link" url="/pages/course/index?id={{item.courseId}}">课程 ›</navigator>
     <text class="hint {{item.high ? 'danger' : ''}}">{{item.level}}优先级</text>
     <button class="quiet" disabled="{{saving || loading}}" loading="{{saving === item.id}}" bindtap="toggle" data-id="{{item.id}}">{{item.done ? '撤销' : '完成'}}</button>
   </view>

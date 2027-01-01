@@ -1,11 +1,15 @@
 import { session } from '../../api/session'
 import { change, confirmRemoval, Creation, feedback, list, today } from '../../api/academic'
 import { Course, Todo, TodoSeries, TodoTemplate } from '../../api/contracts'
-import { deadline, labels, localMinute, priorities } from '../../api/todo'
+import { WrongItem } from '../../api/wrong'
+import { deadline, labels, localMinute, priorities, paperChoices } from '../../api/todo'
+
+interface Target { title: string, paperId: string | null, wrongItemId: string | null, invalid?: boolean }
+const none: Target = { title: '不设置复习目标', paperId: null, wrongItemId: null }
 
 function blank() {
   return { title: '', note: '', course: 0, priority: 1, dated: false, date: today(), time: '20:00',
-    weekly: false, lastDate: '', following: false }
+    target: 0, targets: [none], weekly: false, lastDate: '', following: false }
 }
 
 Page({
@@ -13,13 +17,14 @@ Page({
     ...blank(), labels, busy: false, ready: false, error: '', names: ['不关联课程'],
     todo: null as Todo | null, series: null as TodoSeries | null,
   },
-  id: '',
+  id: '', preset: {} as Record<string, string | undefined>,
   courses: [] as Course[],
   creation: new Creation(),
   onLoad(query: Record<string, string | undefined>) {
     this.id = query.id || ''
     this.creation = new Creation()
-    void this.load()
+    this.preset = query
+    return this.load()
   },
   async load() {
     if (this.data.busy) return
@@ -32,19 +37,55 @@ Page({
         courses.push(await session.request<Course>('/courses/' + todo.courseId))
       }
       this.courses = courses
+      const courseId = todo ? todo.courseId : this.preset.courseId
+      const course = courses.findIndex(c => c.id === courseId) + 1
+      if (courseId && !course) return this.setData({ error: '课程已失效，请返回重新选择' })
       const due = todo?.dueAt ? localMinute(todo.dueAt) : ''
-      this.setData({ ...blank(), ready: true, todo, series, title: todo?.title || '', note: todo?.note || '',
-        names: ['不关联课程', ...courses.map(c => c.name + (c.archivedAt ? '（归档）' : ''))],
-        course: courses.findIndex(c => c.id === todo?.courseId) + 1,
+      this.setData({ ...blank(), todo, series, title: todo?.title || '', note: todo?.note || '',
+        names: ['不关联课程', ...courses.map(c => c.name + ' #' + c.id + (c.archivedAt ? '（归档）' : ''))],
+        course,
         priority: todo ? priorities.indexOf(todo.priority) : 1, dated: !!due, date: due.slice(0, 10) || today(),
         time: due.slice(11) || '20:00', weekly: !!series, lastDate: series?.lastDate || '' })
+      await this.targets(todo || this.preset)
+      this.setData({ ready: true })
     } catch (error) { this.setData({ error: feedback(error) }) }
     finally { this.setData({ busy: false }) }
   },
-  input(e: WechatMiniprogram.Input | WechatMiniprogram.PickerChange) {
+  async targets(source: { paperId?: string | null, wrongItemId?: string | null } = {}) {
+    const id = this.courses[this.data.course - 1]?.id
+    const targets: Target[] = [none]
+    if (id) {
+      const [papers, wrong] = await Promise.all([paperChoices(id, list),
+        list<WrongItem>('/wrong-items?courseId=' + id)])
+      for (const row of papers) targets.push({ title: '复习 · ' + row.title + ' #' + row.paperId,
+        paperId: row.paperId, wrongItemId: null })
+      for (const row of wrong) if (!row.archived && row.courseId === id) targets.push({
+        title: '重练 · ' + row.paperTitle.slice(0, 40) + ' v' + row.versionNo + ' · ' + row.stem.slice(0, 50) + ' #' + row.id,
+        wrongItemId: row.id, paperId: null })
+    }
+    let target = targets.findIndex(t => t.paperId === (source.paperId || null) && t.wrongItemId === (source.wrongItemId || null))
+    if (target < 0) {
+      target = targets.length
+      targets.push({ ...none, title: '目标已失效，请解除或重选', invalid: true })
+    }
+    this.setData({ targets, target })
+    if (!this.data.todo && target && !targets[target].invalid && !this.data.title) {
+      this.setData({ title: targets[target].title.slice(0, 160) })
+    }
+  },
+  async input(e: WechatMiniprogram.Input | WechatMiniprogram.PickerChange) {
     const key = e.currentTarget.dataset.field
     const value = e.detail.value
-    this.setData({ [key]: key === 'course' || key === 'priority' ? Number(value) : String(value) })
+    if (key === 'course' && (this.data.busy || this.data.course === Number(value) && !this.data.targets[0].invalid)) return
+    this.setData({ [key]: ['course', 'priority', 'target'].includes(key) ? Number(value) : String(value) })
+    if (key === 'course') {
+      this.setData({ target: 0, targets: [none], busy: true, error: '' })
+      try { await this.targets() }
+      catch (error) {
+        this.setData({ targets: [{ ...none, title: '请重新选择课程加载目标', invalid: true }], error: feedback(error) })
+      }
+      finally { this.setData({ busy: false }) }
+    }
   },
   toggle(e: WechatMiniprogram.SwitchChange) {
     const key = e.currentTarget.dataset.field
@@ -69,9 +110,11 @@ Page({
     if (!d.title.trim()) return this.setData({ error: '请填写待办标题' })
     const group = d.following || (!d.todo && d.weekly)
     if (group && d.lastDate && d.lastDate < d.date) return this.setData({ error: '结束日不能早于首次截止日' })
+    const target = d.targets[d.target]
+    if (!target || target.invalid) return this.setData({ error: '请解除或重新选择复习目标' })
     const template: TodoTemplate = { title: d.title.trim(), note: d.note.trim() || null,
       priority: priorities[d.priority], courseId: this.courses[d.course - 1]?.id || null,
-      paperId: d.todo?.paperId || null, wrongItemId: d.todo?.wrongItemId || null }
+      paperId: target.paperId, wrongItemId: target.wrongItemId }
     this.setData({ busy: true, error: '' })
     try {
       if (group) {

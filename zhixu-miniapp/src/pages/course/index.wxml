@@ -20,10 +20,37 @@
       <text class="link danger" wx:if="{{!course.archivedAt}}" bindtap="remove">删除</text>
     </view>
   </view>
-  <view class="panel bar">
+  <view wx:if="{{summary.focusExam}}" class="panel">
+    <view class="eyebrow">{{summary.focusExam.title}} · 对应复习卷</view>
+    <navigator wx:if="{{summary.reviewPaper}}" class="primary" url="/pages/paper/index?review=1&id={{summary.reviewPaper.id}}">{{summary.reviewPaper.title}} · 去练习 ›</navigator>
+    <navigator wx:elif="{{!course.archivedAt && !term.archived}}" class="link" url="/pages/exam/index?id={{summary.focusExam.id}}">选择复习卷 · 编辑考试 ›</navigator>
+  </view>
+  <view class="section bar">本课复习<navigator class="link" url="/pages/statistics/index?courseId={{course.id}}">学习统计 ›</navigator></view>
+  <view class="panel">
+    <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/paper-edit/index?courseId={{course.id}}">＋ 新建试卷</navigator>
+    <view class="hint" wx:if="{{!summary.papers.length}}">暂无试卷</view>
+    <navigator class="bar" wx:for="{{summary.papers}}" wx:key="id" url="/pages/paper/index?review=1&id={{item.id}}">
+      {{item.title}}<text class="link">{{statuses[item.status]}} ›</text>
+    </navigator>
+    <navigator wx:if="{{summary.papers.length === 10}}" class="link" open-type="switchTab" url="/pages/bank/index">到题库查看全部 ›</navigator>
+  </view>
+  <view class="section bar">待办<navigator class="link" url="/pages/todos/index?courseId={{course.id}}">本课待办 ›</navigator></view>
+  <view class="panel">
+    <navigator wx:if="{{!course.archivedAt && !term.archived}}" class="link" url="/pages/edit-todo/index?courseId={{course.id}}">＋ 加入待办</navigator>
+    <view class="hint" wx:if="{{!tasks.length}}">暂无未完成待办</view>
+    <navigator class="bar" wx:for="{{tasks}}" wx:key="id" url="{{item.target || '/pages/edit-todo/index?id=' + item.id}}">
+      {{item.title}}<text class="hint">{{item.due}} ›</text>
+    </navigator>
+  </view>
+  <view class="section">考试与错题</view>
+  <view class="panel">
+    <navigator wx:for="{{exams}}" wx:key="id" url="{{item.detail}}" class="bar">{{item.title}}<text class="hint">{{item.label}} ›</text></navigator>
+    <view class="hint" wx:if="{{!exams.length}}">暂无考试</view>
+    <navigator class="link" url="/pages/wrongbook/index?courseId={{course.id}}">课程错题 · 待掌握 {{summary.wrongItems.learning}} · 已掌握 {{summary.wrongItems.mastered}} ›</navigator>
+  </view>
+  <view class="panel actions">
     <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/paper-import/index?courseId={{course.id}}">导入文本试卷 ›</navigator>
     <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/files/index?courseId={{course.id}}">上传 PDF 或 DOCX ›</navigator>
-    <navigator class="link" url="/pages/wrongbook/index?courseId={{course.id}}">查看课程错题 ›</navigator>
     <navigator class="link" url="/pages/exams/index?courseId={{course.id}}">查看本课考试 ›</navigator>
     <navigator class="link" wx:if="{{!course.archivedAt && !term.archived}}" url="/pages/exam/index?courseId={{course.id}}">＋ 添加考试</navigator>
   </view>

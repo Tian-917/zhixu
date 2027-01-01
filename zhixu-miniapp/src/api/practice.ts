@@ -16,6 +16,7 @@ export interface Result {
   submission: Submission, practice: Practice, gradedScore: number, gradedMaxScore: number,
   gradedItems: number, fullScoreItems: number, correctRate: number | null, wrongItems: number,
   pendingSelfCount: number, unansweredCount: number, matchingTodoIds: string[],
+  matchingTodos: { id: string, title: string, revision: number }[],
   items: { item: Item, grade: Grade, wrongItemId: string | null, referenceAnswer: Answer, explanation: string | null }[]
 }
 

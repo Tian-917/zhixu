@@ -35,7 +35,7 @@ public class WrongBookService {
                  String paperVersionId, int versionNo, boolean historical, boolean archived,
                  String questionVersionId, String type, String stem, int count, Instant lastWrongAt,
                  Status status, String note, long revision) implements Resource {}
-    record Summary(int learning, int mastered) {}
+    public record Summary(int learning, int mastered) {}
     record Detail(Entry wrongItem, Question question) {}
     record Attempt(String practiceId, String practiceItemId, Instant submittedAt,
                    JsonNode answer, GradingService.Grade grade) {}

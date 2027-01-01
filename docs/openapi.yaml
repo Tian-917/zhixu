@@ -3900,6 +3900,7 @@ paths:
                 pendingSelfCount: 0
                 unansweredCount: 0
                 matchingTodoIds: []
+                matchingTodos: []
                 items:
                   - item:
                       id: "611"
@@ -4313,6 +4314,7 @@ paths:
         - 首页与统计
       summary: 获取当前账号首页卡片
       operationId: getHome
+      description: 上海日期，当期未归档课程的今日课、考试、最近续答、最近三卷进度和最多十条未完成待办，含无课程的待办与考试。
       responses:
         "200":
           description: 请求成功。
@@ -4374,6 +4376,7 @@ paths:
                 correctRate: 0
                 wrongItems: 1
                 pendingSelfItems: 0
+                unansweredItems: 0
                 latestPaperPractice:
                   id: "601"
                   courseId: "121"
@@ -4387,6 +4390,19 @@ paths:
                   answeredCount: 1
                   revision: 3
                   updatedAt: 2027-03-04T12:30:00Z
+                paperProgress:
+                  - id: "601"
+                    courseId: "121"
+                    paperId: "421"
+                    paperVersionId: "431"
+                    paperTitle: 高等数学期末复习
+                    mode: ORDERED
+                    status: SUBMITTED
+                    currentPosition: 1
+                    itemCount: 1
+                    answeredCount: 1
+                    revision: 3
+                    updatedAt: 2027-03-04T12:30:00Z
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6063,6 +6079,7 @@ components:
         - unansweredCount
         - items
         - matchingTodoIds
+        - matchingTodos
       properties:
         submission:
           $ref: "#/components/schemas/Submission"
@@ -6110,6 +6127,22 @@ components:
           items:
             $ref: "#/components/schemas/ResultItem"
           maxItems: 500
+        matchingTodos:
+          type: array
+          description: 在交卷时已存在、交卷后未修改且未完成的匹配待办。重练只匹配来源错题。由用户选择后按修订号完成。
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, revision]
+            properties:
+              id:
+                $ref: "#/components/schemas/Id"
+              title:
+                type: string
+                maxLength: 160
+              revision:
+                type: integer
+                minimum: 1
         matchingTodoIds:
           type: array
           items:
@@ -6247,6 +6280,8 @@ components:
         - upcomingExam
         - ongoingExams
         - resumePractice
+        - week
+        - paperProgress
       properties:
         today:
           type: string
@@ -6273,6 +6308,16 @@ components:
           items:
             $ref: "#/components/schemas/Exam"
           maxItems: 10
+        week:
+          type: integer
+          minimum: 0
+          maximum: 30
+          description: 无当前学期或不在教学周内为 0。
+        paperProgress:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/Practice"
         resumePractice:
           anyOf:
             - $ref: "#/components/schemas/Practice"
@@ -6334,6 +6379,8 @@ components:
         - wrongItems
         - pendingSelfItems
         - latestPaperPractice
+        - paperProgress
+        - unansweredItems
       properties:
         hasData:
           type: boolean
@@ -6367,6 +6414,14 @@ components:
           type: integer
           minimum: 0
           maximum: 2147483647
+        unansweredItems:
+          type: integer
+          minimum: 0
+        paperProgress:
+          type: array
+          description: 各卷最近一次非错题重练，按更新时间和编号倒序。不限交卷时间。
+          items:
+            $ref: "#/components/schemas/Practice"
         latestPaperPractice:
           anyOf:
             - $ref: "#/components/schemas/Practice"

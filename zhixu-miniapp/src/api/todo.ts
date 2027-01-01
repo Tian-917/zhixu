@@ -16,7 +16,6 @@ export function deadline(date: string, time: string) {
   return new Date(Date.parse(date + 'T' + time + ':00Z') - 8 * 3600000).toISOString()
 }
 
-// Step 21 supplies the authenticated paginated reader. No placeholder choices in the app.
 export async function paperChoices(courseId: string, read: (path: string) => Promise<PaperOption[]>) {
   if (!courseId) return []
   const rows = await read('/papers?courseId=' + encodeURIComponent(courseId) + '&status=ACTIVE')

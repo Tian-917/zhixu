@@ -133,6 +133,28 @@ public class ScheduleService {
         jdbc.update("DELETE FROM schedule WHERE user_id=? AND id=?", owner, id);
     }
 
+    public List<Schedule> forCourse(long owner, long course) {
+        return jdbc.query("SELECT * FROM schedule WHERE user_id=? AND course_id=? ORDER BY id",
+                ScheduleService::map, owner, course);
+    }
+
+    // A missing term or a holiday should not suppress the other home cards.
+    public Timetable today(long owner, LocalDate day) {
+        return jdbc.query("""
+                SELECT id,first_monday,total_weeks FROM semester WHERE current_owner=? AND archived=0
+                """, (r, i) -> {
+            var first = r.getObject("first_monday", LocalDate.class);
+            long selected = 1 + Math.floorDiv(ChronoUnit.DAYS.between(first, day), 7);
+            return new Timetable(r.getString("id"), selected < 1 || selected > r.getInt("total_weeks")
+                    ? 0 : (int) selected, first, List.of());
+        }, owner).stream().findFirst().map(term -> {
+            if (term.week() == 0) return term;
+            var table = timetable(owner, term.semesterId(), term.firstDay(), term.week());
+            return new Timetable(term.semesterId(), term.week(), table.firstDay(),
+                    table.lessons().stream().filter(l -> day.equals(l.onDate())).toList());
+        }).orElse(new Timetable(null, 0, null, List.of()));
+    }
+
     public Timetable week(long owner, String semesterId, Integer week, String date) {
         if (week != null && date != null) throw VALIDATION_ERROR.failure();
         var semester = semesterId == null ? semesters.current(owner) : semesters.get(owner, id(semesterId));
@@ -142,6 +164,10 @@ public class ScheduleService {
         LocalDate first = semester.firstMonday();
         long selected = week != null ? week : 1 + Math.floorDiv(ChronoUnit.DAYS.between(first, day), 7);
         if (selected < 1 || selected > semester.totalWeeks()) throw OUTSIDE_TEACHING_WEEKS.failure();
+        return timetable(owner, semester.id(), first, selected);
+    }
+
+    private Timetable timetable(long owner, String semesterId, LocalDate first, long selected) {
         LocalDate monday = first.plusWeeks(selected - 1);
         var lessons = jdbc.query("""
                 SELECT s.*, c.name, c.teacher, c.color, COALESCE(s.location,c.location) AS room,
@@ -156,7 +182,7 @@ public class ScheduleService {
                         monday.plusDays(r.getInt("weekday") - 1), r.getString("starts_at").substring(0, 5),
                         r.getString("ends_at").substring(0, 5), r.getInt("start_slot"), r.getInt("end_slot"),
                         r.getString("name"), r.getString("room"), r.getString("teacher"), r.getString("color"),
-                        new ArrayList<>()), owner, semester.id(), selected, selected % 2 == 1 ? "ODD" : "EVEN");
+                        new ArrayList<>()), owner, semesterId, selected, selected % 2 == 1 ? "ODD" : "EVEN");
         for (int i = 0; i < lessons.size(); i++) {
             var left = lessons.get(i);
             for (int j = i + 1; j < lessons.size(); j++) {
@@ -166,6 +192,6 @@ public class ScheduleService {
                 right.conflictScheduleIds().add(left.scheduleId());
             }
         }
-        return new Timetable(semester.id(), (int) selected, monday, lessons);
+        return new Timetable(semesterId, (int) selected, monday, lessons);
     }
 }

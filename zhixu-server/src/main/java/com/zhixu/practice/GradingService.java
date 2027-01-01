@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
-import static com.zhixu.common.UtcTime.instant;
+import static com.zhixu.common.UtcTime.*;
 import static com.zhixu.common.web.ApiError.*;
 import static com.zhixu.course.AcademicSupport.*;
 
@@ -34,9 +34,10 @@ public class GradingService {
     record Mark(State status, BigDecimal score) {}
     record Grade(String id, String practiceItemId, State status, BigDecimal score, long revision) implements Resource {}
     record ResultItem(Item item, Grade grade, JsonNode referenceAnswer, String explanation, String wrongItemId) {}
+    record Match(String id, String title, long revision) {}
     record Result(Submission submission, Practice practice, BigDecimal gradedScore, BigDecimal gradedMaxScore,
                   int gradedItems, int fullScoreItems, BigDecimal correctRate, int wrongItems, int pendingSelfCount,
-                  int unansweredCount, List<ResultItem> items, List<String> matchingTodoIds) {}
+                  int unansweredCount, List<ResultItem> items, List<String> matchingTodoIds, List<Match> matchingTodos) {}
 
     private final JdbcTemplate jdbc;
     private final AcademicSupport support;
@@ -142,12 +143,17 @@ public class GradingService {
         }
         BigDecimal rate = graded == 0 ? null
                 : BigDecimal.valueOf(full).divide(BigDecimal.valueOf(graded), 4, RoundingMode.HALF_UP);
-        var todos = jdbc.queryForList("""
-                SELECT id FROM todo WHERE user_id=? AND paper_id=? AND completed_at IS NULL AND removed_at IS NULL
-                ORDER BY id
-                """, String.class, owner, id(p.paperId()));
+        var todos = jdbc.query("""
+                SELECT t.id,t.title,t.revision FROM todo t JOIN practice p
+                  ON p.user_id=t.user_id AND p.course_id=t.course_id
+                WHERE t.user_id=? AND p.id=? AND t.completed_at IS NULL AND t.removed_at IS NULL
+                  AND t.updated_at<=? AND ((p.mode='WRONG_RETRY' AND t.wrong_item_id=p.source_wrong_id)
+                    OR (p.mode<>'WRONG_RETRY' AND t.paper_id=p.paper_id))
+                ORDER BY t.due_at IS NULL,t.due_at,t.id
+                """, (r, i) -> new Match(r.getString(1), r.getString(2), r.getLong(3)),
+                owner, practice, utc(submission.submittedAt()));
         return new Result(submission, p, score, max, graded, full, rate, graded - full, items.size() - graded,
-                items.size() - p.answeredCount(), items, todos);
+                items.size() - p.answeredCount(), items, todos.stream().map(Match::id).toList(), todos);
     }
 
     public Grade selfGrade(long owner, long gradeId, String match, JsonNode body) {

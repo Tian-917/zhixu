@@ -25,8 +25,12 @@
   </block>
   <block wx:else>
     <text class="field">所属课程</text>
-    <picker range="{{names}}" value="{{course < 0 ? 0 : course}}" bindchange="input" data-field="course">
+    <picker disabled="{{busy}}" range="{{names}}" value="{{course < 0 ? 0 : course}}" bindchange="input" data-field="course">
       <view class="choice">{{names[course] || '请选择课程'}} ▾</view>
+    </picker>
+    <text class="field">对应复习卷</text>
+    <picker range="{{papers}}" range-key="title" value="{{paper}}" bindchange="input" data-field="paper" disabled="{{busy || course < 0}}">
+      <view class="choice">{{papers[paper].title || '请先选择课程'}} ▾</view>
     </picker>
     <text class="field">考试名称</text>
     <input maxlength="160" placeholder="例如 高数期末" value="{{title}}" bindinput="input" data-field="title"/>

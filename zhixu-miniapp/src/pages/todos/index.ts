@@ -1,10 +1,11 @@
 import { session } from '../../api/session'
 import { change, feedback, list } from '../../api/academic'
 import { Course, Todo } from '../../api/contracts'
+import { task } from '../../api/overview'
 import { labels, localMinute, priorities, views } from '../../api/todo'
 
 function present(row: Todo, courses: Course[]) {
-  return { id: row.id, title: row.title, revision: row.revision, done: !!row.completedAt, weekly: !!row.seriesId,
+  return { url: task(row).target, courseId: row.courseId, id: row.id, title: row.title, revision: row.revision, done: !!row.completedAt, weekly: !!row.seriesId,
     overdue: row.overdue, due: row.dueAt ? localMinute(row.dueAt) : '无期限',
     course: courses.find(c => c.id === row.courseId)?.name || '',
     level: labels[priorities.indexOf(row.priority)], high: row.priority === 'HIGH',
@@ -19,7 +20,8 @@ Page({
   courses: [] as Course[],
   version: 0,
   timer: 0,
-  visible: true,
+  visible: true, initialCourse: '',
+  onLoad(query: Record<string, string | undefined>) { this.initialCourse = query.courseId || '' },
   onShow() {
     this.visible = true
     void this.load()
@@ -41,7 +43,7 @@ Page({
     const version = ++this.version
     this.setData({ loading: true, error: '' })
     try {
-      const selected = this.courses[this.data.course - 1]?.id
+      const selected = this.initialCourse || this.courses[this.data.course - 1]?.id
       const courses = more ? this.courses : await list<Course>('/courses?status=ALL')
       if (version !== this.version) return
       const course = courses.findIndex(c => c.id === selected) + 1
@@ -49,6 +51,7 @@ Page({
         + (more ? '&cursor=' + encodeURIComponent(this.data.next) : '')
       const page = await session.request<{ items: Todo[], nextCursor: string | null }>(path)
       if (version !== this.version) return
+      this.initialCourse = ''
       this.courses = courses
       this.setData({ course, names: ['全部课程', ...courses.map(c => c.name + (c.archivedAt ? '（归档）' : ''))],
         rows: [...(more ? this.data.rows : []), ...page.items.map(row => present(row, courses))],
