@@ -1,6 +1,8 @@
 import { change, confirmRemoval, Creation, list } from '../../api/academic'
 import { Course, Semester } from '../../api/contracts'
 import { Detail, Paper, Practice, Run, Version, names, types, paperError, preview, previewPages } from '../../api/paper'
+import { clearDevice, Preview } from '../../api/privacy'
+import { ApiError } from '../../api/http'
 import { session } from '../../api/session'
 
 Page({
@@ -78,6 +80,39 @@ Page({
       const title = Array.from(version.title).slice(0, 155).join('') + ' · 副本'
       const paper = await this.creation.submit<Paper>(this.path + '/copy', { title, versionId: version.id })
       wx.navigateTo({ url: '/pages/paper/index?id=' + paper.id })
+    })
+  },
+  remove() {
+    return this.run(async () => {
+      const account = session.accountCache()
+      const paper = this.data.paper!
+      const p = await session.request<Preview>(this.path + '/deletion-preview')
+      if (!await confirmRemoval('彻底删除这份试卷？',
+        '将永久删除 ' + p.versionCount + ' 个版本、' + p.questionCount + ' 道题、' + p.practiceCount
+        + ' 次练习及成绩、' + p.wrongItemCount + ' 条错题和笔记。统计重算。保留考试和待办，解除 '
+        + p.examLinkCount + ' 个考试关联及 ' + p.todoLinkCount + ' 个待办或重复规则关联。')) return
+      account.check()
+      try {
+        await session.request(this.path, 'DELETE', undefined, { 'If-Match': '"' + paper.revision + '"',
+          'X-Deletion-Confirmation': p.confirmationToken })
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status > 0 && error.status < 500) throw error
+        try { await session.request(this.path); throw error } catch (check) {
+          if (!(check instanceof ApiError) || check.status !== 404) throw check
+        }
+      }
+      account.check()
+      session.invalidate('PAPER')
+      try { clearDevice(account.owner, this.data.history.map(item => item.id)) }
+      catch {
+        await new Promise<void>(resolve => wx.showModal({
+          title: '试卷已删除', content: '本机缓存未能清除。请到「我的」检查并清除本机数据。',
+          showCancel: false, complete: () => resolve(),
+        }))
+      }
+      this.pages = []
+      this.setData({ paper: null, history: [], rows: [], selected: null, versions: [] })
+      wx.reLaunch({ url: '/pages/bank/index' })
     })
   },
   archive() {

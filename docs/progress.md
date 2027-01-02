@@ -435,3 +435,26 @@
 
 - 无已知本地功能阻塞。仍为游客 AppID，登录换码、双端竞争和时间切换使用测试适配器、独立请求或可控时钟。正式账号、合法 HTTPS 域名及 iOS / Android 真机上的返回栈、长列表和跨日切前台待实测。查询次数已验证，尚未测生产规模大题库、超长重复任务补齐和多卷排名的资源开销。
 - 第 22 步「隐私、删除与权限复核」盘点数据流、SDK、隐私说明和后台配置，补数据删除与注销回执，复测对象、任务、统计和缓存清理及跨账号权限。
+
+## 第 22 步 · 隐私、删除与权限复核 · 2027-01-02
+
+### 已完成与修改文件
+
+- 继续在 D:/ZhiXu/.local/知序 开发，初始工作树干净，main 和 GitHub Tian-917/zhixu 的 HEAD 均为 1bdde88。仓库未包含 zhixu-docs，按前序记录从桌面读取两份同名指南。外层校园一站的未提交工作与远端保留。
+- [复核报告](privacy-review.md) 已列数据流、SDK、期限、授权、实际接口矩阵、删除与恢复步骤、正常及异常复现、后台本人核对项。[面向用户的草案](privacy-notice-draft.md) 保留主体等未知项。同步 model.md、pages.md、openapi.yaml 和本文件。
+- [单体后端](../zhixu-server/src/main/java/com/zhixu/) 新增 privacy 下的 PrivacyController、PrivacyService、Erasure、DeletionWorker、DeletionReplay 和 ImportRemoval。更新 ZhixuApplication、auth/SessionInterceptor、file/FileCleanup、parser/DraftService 与 TextDraftCleanup，追加 [V7 迁移](../zhixu-server/src/main/resources/db/migration/V7__privacy.sql)。新增 [台账导出 SQL](../scripts/export-deletions.sql)，更新 scripts/contract/validate.mjs、scripts/smoke-windows.ps1。
+- [客户端](../zhixu-miniapp/src/) 新增 api/privacy.ts、pages/privacy 的 TS、JSON、WXML。修改 api/http.ts、api/session.ts、app.json、components/account 以及 me、about、paper 页面。支持匿名阅读、反馈、本机清理、学习数据或全量云端清理、注销二次确认和原设备回执查询。单卷删除有预览、版本保护和重放处理。
+- 测试扩展 [WechatLoginIT](../zhixu-server/src/test/java/com/zhixu/auth/WechatLoginIT.java)、[客户端测试目录](../zhixu-miniapp/tests/) 下的 package.test.cjs、paper-http.cjs、files-http.cjs，新增 privacy.test.cjs。
+
+### 测试与回归证据
+
+- 首轮 A/B 矩阵排课夹具漏填 weekPattern，触发 400。补齐 ALL 后验证 404。首次全量测试指定的旧 npm 缓存缺 TDesign，改为本机用户缓存并匹配 npmjs.org 的离线包，未改变依赖版本。后续全量回归通过。
+- Windows PowerShell 7，Java 17，Node 24，MySQL 8.4.13。TEMP、TMP 和 ScratchRoot 使用 D:/ZhiXu/.local/step22-tests。执行 `pwsh -NoProfile -File scripts/smoke-windows.ps1 -Full -MySqlHome D:/ZhiXu/.local/step06-tools/mysql-8.4.13.1-winx64 -ScratchRoot D:/ZhiXu/.local/step22-tests -DbPort 13422 -HttpPort 18422`。客户端 50、Java 单元与 MVC 35、集成 43、解析样卷 15，合计 143 项通过，零跳过。两库 V1–V7 迁移、回滚探针 0 行、依赖锁、生产配置、单 JAR 健康 UP 和无 Web 离线删除重放通过。
+- `node scripts/contract/validate.mjs` 验证 59 条路径、97 个操作、86 个原型操作、726 处示例与 28 张表的图和字典。实际 94 个 MVC 操作，3 个 local-imports 操作仅预留契约。运行 `pwsh -NoProfile -File zhixu-miniapp/scripts/compile-wechat.ps1` 通过 29 份 WXML/WXS 和 7 份 WXSS。UTF-8 与本地文档链接已核对。
+- 正常案例拒绝文件授权后手录、发布、交卷；单卷取消删除保持原样，删除后练习和错题清零，考试、重复规则与待办解除关联。异常案例模拟旧预览失效、响应丢失、凭证错误和对象删除失败。注销后两个旧会话均返回 401，原件匿名 401、跨账号 404。对象删除受阻返回 FAILED，解除阻塞后 DONE。隔离重放验证恢复到确认前的稿件、原件、任务撤销，重放去重保护后续新数据。登录、课表、待办、考试、导入、续答、判分、错题、首页和统计未见回归。详见[复现步骤](privacy-review.md#复现与回归)。
+
+### 待实测、阻塞和下一步
+
+- 正式主体、联系方式、服务商和地域、日志与备份期限由本人核实。在线微信文档本次抓取失败，使用项目已有资料、本地类型和编译产物复核。微信后台、真实换码和 iOS/Android 体验版尚未实测。
+- 本机私有存储限 dev/test，生产存储适配、反向代理与对象层匿名拒绝、异机增量日志及删除台账连续性均待部署验证。回执默认 30 天，备份建议 7 天。缺完整恢复依据禁止开放流量。其他设备离线作答需在相应设备清理。
+- 下一步第 23 步「全链路测试与发布候选」，复用权限和清理矩阵，补多端、断网、回退及发布证据。第 24 步验证大账号清理事务、扫描和统计在 2 核 2 GB 下的成本，第 26 步演练完整备份恢复。

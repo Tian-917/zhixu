@@ -71,6 +71,27 @@ exports.exercise = async session => {
   await cancel(key + '-late')
   await cancel(key + '-late')
   await assert.rejects(session.request('/files/' + late.file.id), { status: 410 })
+  // Delete the published import through the compiled page. The unrelated second upload must stay untouched.
+  delete require.cache[require.resolve('../dist/pages/paper/index')]
+  require('../dist/pages/paper/index')
+  page.setData = data => Object.assign(page.data, data)
+  const id = receipts[0].paperId
+  page.onLoad({ id })
+  await page.onShow()
+  wx.showModal = options => options.success({ confirm: false })
+  await page.remove()
+  assert.equal((await session.request('/papers/' + id)).id, id)
+  wx.showModal = options => options.success({ confirm: true })
+  let destination
+  wx.reLaunch = options => { destination = options.url }
+  wx.getStorageInfoSync = () => ({ keys: [] })
+  await page.remove()
+  assert.equal(page.data.error, '')
+  assert.equal(destination, '/pages/bank/index')
+  await assert.rejects(session.request('/papers/' + id), { status: 404 })
+  await assert.rejects(session.request(draft), { status: 410 })
+  await assert.rejects(session.request('/parse-jobs/' + job.id), { status: 404 })
+  await assert.rejects(session.request('/files/' + late.file.id), { status: 410 })
   return async () => {
     await assert.rejects(session.request('/parse-jobs/' + job.id), { status: 404 })
     await assert.rejects(session.request(draft), { status: 404 })

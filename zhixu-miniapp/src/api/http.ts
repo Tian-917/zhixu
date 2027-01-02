@@ -20,7 +20,8 @@ export class ApiError extends Error {
 
 export type Method = 'GET' | 'POST' | 'DELETE' | 'PUT'
 export type Body = string | object
-export type Headers = { 'If-Match'?: string, 'Idempotency-Key'?: string }
+export type Headers = { 'If-Match'?: string, 'Idempotency-Key'?: string,
+  'X-Deletion-Receipt'?: string, 'X-Deletion-Confirmation'?: string }
 
 function failure(reject: (error: ApiError) => void, fallback: 'network' | 'login') {
   wx.getNetworkType({

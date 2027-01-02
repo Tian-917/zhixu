@@ -44,7 +44,8 @@ test('dist registers the app, all pages and components with consistent navigatio
   assert.ok(app.pages.includes('pages/wrongbook/index'))
   assert.ok(app.pages.includes('pages/wrong-item/index'))
   assert.ok(app.pages.includes('pages/statistics/index'))
-  assert.equal(pages, 22)
+  assert.ok(app.pages.includes('pages/privacy/index'))
+  assert.equal(pages, 23)
   assert.equal(components, 3)
 })
 

@@ -26,6 +26,16 @@ exports.exercise = async session => {
   await bank.load()
   assert.deepEqual(bank.data.rows, [])
   const courseId = bank.data.targets[0].id
+  // Decline the optional file permission before using the real manual editor.
+  const files = page('files')
+  files.onLoad({ courseId })
+  files.setData({ selected: 0 })
+  wx.requirePrivacyAuthorize = options => options.fail()
+  wx.chooseMessageFile = wx.uploadFile = () => assert.fail('file access after denial')
+  await files.choose()
+  assert.match(files.data.error, /隐私授权/)
+  files.onUnload()
+  delete require.cache[require.resolve('../dist/pages/files/index')]
   bank.create(event({}, '0'))
   assert.equal(url, '/pages/paper-edit/index?courseId=' + courseId)
   const editor = page('paper-edit')

@@ -18,7 +18,7 @@ public class TextDraftCleanup {
     @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT1M")
     public void purgeExpired() {
         jdbc.update("""
-                UPDATE import_draft SET status='REMOVED',source_excerpt=NULL,candidates=NULL,expires_at=NULL,
+                UPDATE import_draft SET status='REMOVED',title='removed',source_excerpt=NULL,candidates=NULL,expires_at=NULL,
                     revision=revision+1 WHERE status='REVIEW' AND expires_at<=UTC_TIMESTAMP(6)
                     AND source_type='TEXT' ORDER BY expires_at,id LIMIT 100
                 """);

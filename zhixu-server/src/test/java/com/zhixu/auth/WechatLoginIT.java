@@ -56,7 +56,9 @@ class WechatLoginIT {
         stub.now = null;
         jdbc.update("UPDATE paper SET current_version_id=NULL WHERE user_id IN (SELECT id FROM app_user WHERE appid IN (?,?))",
                 stub.app, stub.app + "-other");
-        for (String table : List.of("idempotency_record", "import_draft", "parse_job", "stored_file", "todo", "todo_series", "exam", "schedule",
+        jdbc.update("DELETE FROM deletion_object WHERE request_id IN (SELECT d.id FROM deletion_request d JOIN "
+                + "app_user u ON u.id=d.user_id WHERE u.appid=?)", stub.app);
+        for (String table : List.of("deletion_request", "idempotency_record", "import_draft", "parse_job", "stored_file", "todo", "todo_series", "exam", "schedule",
                 "wrong_occurrence", "wrong_item", "grade", "submission", "answer", "practice_item", "practice",
                 "question_option", "question_version", "paper_version",
                 "paper", "course", "lesson_slot", "semester", "auth_session")) {
@@ -869,6 +871,317 @@ class WechatLoginIT {
               {"type":"TRUE_FALSE","stem":"函数在某点可导，则在该点连续。","maxScore":1,"options":[],"referenceAnswer":{"value":true}},
               {"type":"SHORT","stem":"用自己的话解释导数的几何意义。","maxScore":1,"options":[]}]}
             """;
+
+    private HttpResponse<String> privacy(String token, String path, String secret, String body, String tag)
+            throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (tag != null) builder.header("If-Match", tag).header("X-Deletion-Confirmation", secret).DELETE();
+        else builder.header("X-Deletion-Receipt", secret);
+        if (body != null) builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void paperDeletionRechecksImpactAndDetachesLinks() throws Exception {
+        String a = token("privacy-paper"), b = token("privacy-b");
+        String paper = publishSample(a, SAMPLE);
+        String path = "/papers/" + paper;
+        var stale = checked(get(path + "/deletion-preview", a), 200);
+        var run = begin(a, paper, null);
+        checked(request("POST", "/practices/" + run.at("/practice/id").asString() + "/submit", a,
+                "{\"expectedRevision\":1,\"acceptUnanswered\":true}", "privacy-submission"), 200);
+        jdbc.update("""
+                INSERT INTO exam(user_id,course_id,review_paper_id,title,starts_at,ends_at)
+                SELECT user_id,course_id,id,'期末',NOW(),NOW()+INTERVAL 1 HOUR FROM paper WHERE id=?
+                """, paper);
+        jdbc.update("""
+                INSERT INTO todo(user_id,course_id,wrong_item_id,title,due_at)
+                SELECT user_id,course_id,id,'重做',NOW() FROM wrong_item WHERE paper_id=? LIMIT 1
+                """, paper);
+        jdbc.update("""
+                INSERT INTO todo_series(user_id,course_id,paper_id,title,first_due_local)
+                SELECT user_id,course_id,id,'复习',NOW() FROM paper WHERE id=?
+                """, paper);
+        var preview = get(path + "/deletion-preview", a);
+        String tag = preview.headers().firstValue("ETag").orElseThrow();
+        var data = checked(preview, 200);
+        String confirmation = data.get("confirmationToken").asString();
+        assertEquals(1, data.get("practiceCount").intValue());
+        assertEquals(3, data.get("wrongItemCount").intValue());
+        assertEquals(2, data.get("todoLinkCount").intValue());
+        assertEquals(1, data.get("examLinkCount").intValue());
+        error(get(path + "/deletion-preview", b), 404, "NOT_FOUND");
+        error(privacy(b, path, confirmation, null, tag), 404, "NOT_FOUND");
+        error(privacy(a, path, stale.get("confirmationToken").asString(), null, tag), 412, "VERSION_CONFLICT");
+        error(privacy(a, path, confirmation, null, "\"1\""), 412, "VERSION_CONFLICT");
+        var deleted = privacy(a, path, confirmation, null, tag);
+        assertEquals(204, deleted.statusCode(), deleted.body());
+        assertEquals(204, privacy(a, path, confirmation, null, tag).statusCode());
+        error(get(path, a), 404, "NOT_FOUND");
+        var summary = checked(get("/me/data-summary", a), 200);
+        for (String name : List.of("practiceCount","wrongItemCount","paperCount")) assertEquals(0, summary.get(name).intValue());
+        for (String name : List.of("examCount","todoCount","courseCount")) assertEquals(1, summary.get(name).intValue());
+        assertEquals(1, count("SELECT COUNT(*) FROM todo_series t JOIN app_user u ON u.id=t.user_id "
+                + "WHERE u.appid=? AND paper_id IS NULL AND revision=2"));
+        assertEquals(0, checked(get("/me/data-summary", b), 200).get("courseCount").intValue());
+    }
+
+    @Test
+    void closureIsImmediateAndReceiptSurvivesObjectRetry(@Autowired com.zhixu.privacy.DeletionWorker worker)
+            throws Exception {
+        String a = token("privacy-close"), other = token("privacy-close"), b = token("privacy-other");
+        String paper = publishSample(a, SAMPLE);
+        var run = begin(a, paper, null);
+        String course = run.at("/practice/courseId").asString();
+        var file = checked(upload(a, course, "test.pdf", sample("standard.pdf"), "privacy-original"), 202);
+        String id = file.at("/file/id").asString();
+        String key = jdbc.queryForObject("SELECT object_key FROM stored_file WHERE id=?", String.class, id);
+        var object = java.nio.file.Path.of("target/upload-it", key);
+        assertTrue(java.nio.file.Files.size(object) > 0);
+        java.nio.file.Files.delete(object);
+        java.nio.file.Files.createDirectory(object);
+        var blocker = java.nio.file.Files.createFile(object.resolve("block-delete"));
+        String ticket = java.util.UUID.randomUUID().toString(), secret = "a".repeat(43);
+        String path = "/deletion-receipts/" + ticket;
+        String body = "{\"scope\":\"ACCOUNT\",\"receiptId\":\"" + ticket + "\",\"confirm\":true}";
+        String url = "/me/deletion-requests";
+        error(privacy(a, url, secret, body.replace("true","false"), null), 400, "VALIDATION_ERROR");
+        checked(privacy(a, url, secret, body, null), 202);
+        for (String old : List.of(a, other)) {
+            error(get("/me", old), 401, "UNAUTHENTICATED");
+            error(get("/files/" + id + "/content", old), 401, "UNAUTHENTICATED");
+        }
+        error(get(path, b), 404, "NOT_FOUND");
+        error(privacy(b, path, "b".repeat(43), null, null), 404, "NOT_FOUND");
+        error(privacy(b, url, secret, body, null), 409, "IDEMPOTENCY_CONFLICT");
+        assertEquals(200, get("/me", b).statusCode());
+        worker.sweep();
+        var failed = checked(privacy(null, path, secret, null, null), 200);
+        assertEquals("FAILED", failed.get("status").asString());
+        assertEquals(6, failed.size());
+        java.nio.file.Files.delete(blocker);
+        jdbc.update("UPDATE deletion_request SET retry_at=NULL WHERE request_key=?", ticket);
+        worker.sweep();
+        assertFalse(java.nio.file.Files.exists(object));
+        assertEquals("DONE", checked(privacy(null, path, secret, null, null), 200).get("status").asString());
+        for (String table : List.of("auth_session","paper","practice","stored_file","parse_job","course","idempotency_record")) {
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + table +
+                    " WHERE user_id=(SELECT user_id FROM deletion_request WHERE request_key=?)", Integer.class, ticket));
+        }
+        String fresh = token("privacy-close");
+        error(get("/courses/" + course, fresh), 404, "NOT_FOUND");
+        jdbc.update("UPDATE deletion_request SET expires_at=NOW() WHERE request_key=?", ticket);
+        worker.sweep();
+        error(privacy(null, path, secret, null, null), 404, "NOT_FOUND");
+    }
+
+    @Test
+    void scopesReplayOnceAndRestoreFromIndependentLedger(@Autowired com.zhixu.privacy.DeletionReplay replay)
+            throws Exception {
+        String a = token("privacy-scope"), b = token("privacy-survivor");
+        String otherCourse = examCourse(b);
+        String paper = publishSample(a, SAMPLE);
+        String key = java.util.UUID.randomUUID().toString(), secret = "s".repeat(43);
+        String url = "/me/deletion-requests";
+        String body = "{\"scope\":\"LEARNING\",\"receiptId\":\"" + key + "\",\"confirm\":true}";
+        checked(privacy(a, url, secret, body, null), 202);
+        error(get("/papers/" + paper, a), 404, "NOT_FOUND");
+        var summary = checked(get("/me/data-summary", a), 200);
+        assertEquals(1, summary.get("courseCount").intValue());
+        String owner = checked(get("/me", a), 200).get("id").asString();
+        String sql = "INSERT INTO paper(user_id,course_id,title) SELECT user_id,id,'手录' FROM course WHERE user_id=?";
+        jdbc.update(sql, owner);
+        checked(privacy(a, url, secret, body, null), 202);
+        assertEquals(1, checked(get("/me/data-summary", a), 200).get("paperCount").intValue());
+        error(privacy(a, url, secret, body.replace("LEARNING", "ACCOUNT"), null), 409, "IDEMPOTENCY_CONFLICT");
+        checked(privacy(a, url, "t".repeat(43), body.replace("LEARNING","ALL_DATA")
+                .replace(key, java.util.UUID.randomUUID().toString()), null), 202);
+        assertEquals(0, checked(get("/me/data-summary", a), 200).get("courseCount").intValue());
+        // Simulate an older snapshot missing the committed ALL_DATA marker and containing its deleted data.
+        var ledger = java.nio.file.Files.createTempFile("zhixu-delete", ".tsv");
+        String export = java.nio.file.Files.readString(java.nio.file.Path.of("../scripts/export-deletions.sql"));
+        var lines = jdbc.query(export.substring(export.indexOf("SELECT")), (r, i) -> String.join("\t",
+                r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)));
+        java.nio.file.Files.write(ledger, lines);
+        jdbc.update("DELETE FROM deletion_request WHERE user_id=? AND scope='ALL_DATA'", owner);
+        examCourse(a);
+        jdbc.update(sql, owner);
+        replay.replay(ledger, lines.size());
+        error(get("/me", a), 401, "UNAUTHENTICATED");
+        a = token("privacy-scope");
+        assertEquals(0, checked(get("/me/data-summary", a), 200).get("courseCount").intValue());
+        String later = examCourse(a);
+        replay.replay(ledger, lines.size());
+        assertEquals(200, get("/courses/" + later, token("privacy-scope")).statusCode());
+        assertEquals(200, get("/courses/" + otherCourse, token("privacy-survivor")).statusCode());
+        java.nio.file.Files.delete(ledger);
+    }
+
+    @Test
+    void everyMappedOperationRequiresItsCredential(@Autowired
+            org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping requestMappingHandlerMapping)
+            throws Exception {
+        var routes = new HashSet<String>();
+        for (var mapping : requestMappingHandlerMapping.getHandlerMethods().keySet()) {
+            for (String pattern : mapping.getPatternValues()) {
+                if (!pattern.startsWith("/api/v1/")) continue;
+                String path = pattern.substring(7).replaceAll("\\{[^}]+}", "1");
+                for (var verb : mapping.getMethodsCondition().getMethods()) {
+                    String method = verb.name();
+                    routes.add(method + " " + pattern);
+                    if (path.equals("/auth/wechat")) continue;
+                    if (path.equals("/files")) {
+                        error(upload(null, "1", "test.pdf", new byte[]{1}, "privacy-upload-check"), 401, "UNAUTHENTICATED");
+                        continue;
+                    }
+                    boolean proof = path.startsWith("/deletion-receipts/");
+                    var result = request(method, path, null, null, null);
+                    assertEquals(proof ? 404 : 401, result.statusCode(), method + " " + path);
+                }
+            }
+        }
+        assertEquals(94, routes.size(), "Review new endpoints and extend the A/B matrix");
+        System.out.println("Privacy checked HTTP operations: " + routes.size());
+    }
+
+    @Test
+    void secondAccountCannotReferenceAnyOwnedResource() throws Exception {
+        String a = token("matrix-a"), b = token("matrix-b");
+        String paper = publishSample(a, SAMPLE);
+        String path = "/papers/" + paper;
+        var run = begin(a, paper, null);
+        String practice = "/practices/" + run.at("/practice/id").asString();
+        String course = run.at("/practice/courseId").asString();
+        String semester = checked(get("/me", a), 200).get("currentSemesterId").asString();
+        String version = checked(get(path, a), 200).get("currentVersionId").asString();
+        String owner = checked(get("/me", a), 200).get("id").asString();
+        checked(request("POST", practice + "/submit", a, "{\"expectedRevision\":1,\"acceptUnanswered\":true}",
+                "privacy-matrix-submit"), 200);
+        jdbc.update("INSERT INTO lesson_slot VALUES(?,?,1,'08:00','08:45')", owner, semester);
+        jdbc.update("""
+                INSERT INTO schedule(user_id,semester_id,course_id,weekday,start_slot,end_slot,start_week,end_week)
+                VALUES(?,?,?,1,1,1,1,2)
+                """, owner, semester, course);
+        String schedule = jdbc.queryForObject("SELECT id FROM schedule WHERE user_id=?", String.class, owner);
+        String wrong = jdbc.queryForObject("SELECT MIN(id) FROM wrong_item WHERE user_id=?", String.class, owner);
+        String grade = jdbc.queryForObject("SELECT MIN(id) FROM grade WHERE user_id=?", String.class, owner);
+        String title = "{\"title\":\"私有试卷\",\"courseId\":\"" + course + "\"";
+        String exam = title + ",\"startsAt\":\"2027-04-01T00:00:00Z\",\"endsAt\":\"2027-04-01T01:00:00Z\"}";
+        String series = "{\"template\":" + title + "},\"firstDate\":\"2027-04-01\",\"localTime\":\"08:00\"}";
+        String text = title + ",\"text\":\"1. [判断题] 甲\"}";
+        String seriesPath = "/todo-series/" + checked(request("POST", "/todo-series", a, series,
+                "matrix-weekly-rule"), 201).get("id").asString();
+        String todo = jdbc.queryForObject("SELECT id FROM todo WHERE user_id=? LIMIT 1", String.class, owner);
+        String examPath = "/exams/" + checked(request("POST", "/exams", a, exam, "matrix-owner-exam"), 201).get("id").asString();
+        String draft = "/drafts/" + checked(request("POST", "/drafts/text", a, text, "matrix-owner-text"), 201).get("id").asString();
+        String job = "/parse-jobs/" + checked(upload(a, course, "test.pdf", sample("standard.pdf"),
+                "matrix-owner-file"), 202).at("/job/id").asString();
+        String one = "\"1\"";
+        for (var url : List.of("/semesters/" + semester, "/courses/" + course, "/schedules/" + schedule,
+                "/todos/" + todo, seriesPath, examPath, draft, path, "/wrong-items/" + wrong)) {
+            assertEquals(200, get(url, a).statusCode(), url);
+            error(get(url, b), 404, "NOT_FOUND");
+            String write = url.equals(seriesPath) ? url + "?fromOccurrenceAt=2027-04-01T00:00:00Z" : url;
+            for (String verb : List.of("PUT","PATCH","DELETE")) {
+                if (verb.equals("DELETE") && url.equals(path)) continue; // confirmation header covered separately
+                var response = request(verb, write, b, verb.equals("DELETE") ? null : "{\"title\":\"B\"}", one);
+                assertEquals(404, response.statusCode(), verb + " " + write + response.body());
+            }
+        }
+        for (String url : List.of("/timetable?semesterId=" + semester + "&week=1", "/courses?semesterId=" + semester,
+                "/courses/" + course + "/summary", "/courses/" + course + "/schedules", "/todos?courseId=" + course,
+                "/exams?courseId=" + course, "/papers?courseId=" + course, "/drafts?courseId=" + course,
+                job, path + "/draft", path + "/versions", path + "/versions/" + version,
+                path + "/deletion-preview", "/practices?paperId=" + paper, practice, practice + "/result",
+                "/wrong-items?paperId=" + paper, "/wrong-items/summary?paperId=" + paper,
+                "/wrong-items/" + wrong + "/attempts", "/statistics?courseId=" + course, "/statistics?paperId=" + paper)) {
+            var response = get(url, b);
+            assertEquals(404, response.statusCode(), url + response.body());
+        }
+        for (String url : List.of("/semesters","/courses","/todos","/exams","/papers","/practices",
+                "/wrong-items","/drafts","/parse-jobs")) {
+            assertEquals(0, checked(get(url, b), 200).get("items").size(), url);
+        }
+        for (String url : List.of("/exams/next","/home","/statistics","/wrong-items/summary","/me/data-summary")) {
+            assertFalse(checked(get(url, b), 200).toString().contains("私有试卷"));
+        }
+        for (String verb : List.of("PUT","PATCH")) {
+            error(request(verb, "/grades/" + grade, b, "{\"score\":0}", one), 404, "NOT_FOUND");
+            error(request(verb, practice + "/position", b, "{\"position\":1}", one), 404, "NOT_FOUND");
+        }
+        error(answer(b, run, 0, "null"), 404, "NOT_FOUND");
+        error(request("PUT", "/me/current-semester", b, "{\"semesterId\":\"" + semester + "\"}", null), 404, "NOT_FOUND");
+        error(request("PUT", path + "/draft", b, SAMPLE, one), 404, "NOT_FOUND");
+        error(request("POST", draft + "/confirm", b, null, null), 404, "NOT_FOUND");
+        error(publish(path, b, 3), 404, "NOT_FOUND");
+        var bodies = java.util.Map.ofEntries(
+                java.util.Map.entry("/courses", "{\"name\":\"B\",\"semesterId\":\"" + semester + "\"}"),
+                java.util.Map.entry("/courses/" + course + "/schedules",
+                        "{\"weekday\":1,\"startSlot\":1,\"endSlot\":1,\"startWeek\":1,\"endWeek\":2,\"weekPattern\":\"ALL\"}"),
+                java.util.Map.entry("/todos", title + "}"), java.util.Map.entry("/todo-series", series),
+                java.util.Map.entry("/exams", exam), java.util.Map.entry("/papers", title + "}"),
+                java.util.Map.entry("/drafts/text", text),
+                java.util.Map.entry(path + "/copy", "{\"title\":\"B\",\"versionId\":\"" + version + "\"}"),
+                java.util.Map.entry("/practices", "{\"paperId\":\"" + paper + "\",\"mode\":\"ORDERED\"}"),
+                java.util.Map.entry(practice + "/submit", "{\"expectedRevision\":1,\"acceptUnanswered\":true}"),
+                java.util.Map.entry(job + "/retry","{}"), java.util.Map.entry(job + "/cancel","{}"));
+        for (var input : bodies.entrySet()) {
+            var response = request("POST", input.getKey(), b, input.getValue(), "privacy-matrix-key");
+            assertEquals(404, response.statusCode(), input.getKey() + response.body());
+        }
+        var cancel = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/files/upload"))
+                .header("Authorization", "Bearer " + b).header("Idempotency-Key", "matrix-owner-file").DELETE().build();
+        assertEquals(204, http.send(cancel, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(200, get("/files/current", a).statusCode());
+        assertEquals(200, request("POST", job + "/cancel", a, null, null).statusCode());
+        files.sweep();
+        assertEquals(204, request("POST", "/auth/logout", b, null, null).statusCode());
+        assertEquals(200, get(path, a).statusCode());
+    }
+
+    @Test
+    void replayAlsoRevokesOriginalsFromBeforeImport(@Autowired com.zhixu.privacy.DeletionReplay replay)
+            throws Exception {
+        String a = token("privacy-import");
+        String course = examCourse(a);
+        String owner = checked(get("/me", a), 200).get("id").asString();
+        String body = "{\"courseId\":\"" + course + "\",\"title\":\"text\",\"text\":\"1. [判断题] 甲\"}";
+        String draft = checked(request("POST","/drafts/text",a,body,"restore-draft-key"),201).get("id").asString();
+        var file = checked(upload(a, course, "test.pdf", sample("standard.pdf"), "restore-original"), 202);
+        String id = file.at("/file/id").asString();
+        String filePath = "/files/" + id;
+        String objectKey = jdbc.queryForObject("SELECT object_key FROM stored_file WHERE id=?", String.class, id);
+        var object = java.nio.file.Path.of("target/upload-it", objectKey);
+        assertEquals(204, request("DELETE", "/drafts/" + draft, a, null, "\"1\"").statusCode());
+        assertEquals(204, request("DELETE", filePath, a, null, null).statusCode());
+        var ledger = java.nio.file.Files.createTempFile("zhixu-import", ".tsv");
+        var lines = jdbc.query("""
+                SELECT user_id,scope,resource_id,request_key,HEX(receipt_token_digest),created_at,expires_at
+                FROM deletion_request WHERE user_id=? ORDER BY id
+                """, (r, i) -> String.join("\t",r.getString(1),r.getString(2),r.getString(3),r.getString(4),
+                        r.getString(5),r.getString(6),r.getString(7)), owner);
+        assertEquals(2, lines.size());
+        java.nio.file.Files.write(ledger, lines);
+        jdbc.update("DELETE FROM deletion_request WHERE user_id=?", owner);
+        jdbc.update("UPDATE stored_file SET status='READY' WHERE id=?", id);
+        jdbc.update("UPDATE parse_job SET status='QUEUED' WHERE file_id=?", id);
+        jdbc.update("""
+                UPDATE import_draft SET status='REVIEW',source_excerpt='sample',candidates=JSON_ARRAY(),
+                    expires_at=NOW()+INTERVAL 1 DAY WHERE id=?
+                """, draft);
+        java.nio.file.Files.write(object, sample("standard.pdf"));
+        assertThrows(IllegalStateException.class, () -> replay.replay(ledger, 3));
+        assertEquals(200, get(filePath, a).statusCode());
+        replay.replay(ledger, 2);
+        String renewed = token("privacy-import");
+        error(get(filePath + "/content", renewed), 410, "RESOURCE_GONE");
+        error(get("/drafts/" + draft, renewed), 410, "RESOURCE_GONE");
+        assertEquals("CANCELLED", jdbc.queryForObject("SELECT status FROM parse_job WHERE file_id=?", String.class, id));
+        files.sweep();
+        assertFalse(java.nio.file.Files.exists(object));
+        java.nio.file.Files.delete(ledger);
+    }
 
     private String publishSample(String token, String questions) throws Exception {
         var course = examCourse(token);

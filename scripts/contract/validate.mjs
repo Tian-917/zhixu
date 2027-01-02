@@ -70,7 +70,8 @@ for(const route of pageOps) assert.ok(ops.has(route),'missing prototype operatio
 
 const model=read('docs/model.md');
 const diagram=model.match(/```mermaid\r?\n([\s\S]+?)\r?\n```/)[1];
-const migration=read('zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql');
+const migration=read('zhixu-server/src/main/resources/db/migration/V2__initial_domain.sql')
+  + '\n' + read('zhixu-server/src/main/resources/db/migration/V7__privacy.sql');
 const tables=[...migration.matchAll(/^CREATE TABLE ([a-z_]+) \(/gm)].map(m=>m[1]);
 for(const table of tables){
   assert.ok(model.includes('| `'+table+'` |'),'missing dictionary '+table);

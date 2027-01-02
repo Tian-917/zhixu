@@ -1,5 +1,13 @@
-<view class="title">我的账号</view>
+<view class="hero">
+  <view class="kicker">知序 · 我的</view>
+  <view class="title">{{signed ? '我的学习空间' : '欢迎使用知序'}}</view>
+  <view class="hint">{{signed ? '试卷、作答和笔记仅本人可见' : '登录前也可以查看隐私说明'}}</view>
+</view>
 <account manage="{{true}}" />
 <navigator wx:if="{{signed}}" class="row" url="/pages/semester/index">学期设置</navigator>
 <navigator wx:if="{{signed}}" class="row" url="/pages/statistics/index">学习统计</navigator>
+<view class="section">隐私与帮助</view>
+<navigator class="row" url="/pages/privacy/index">
+  <view>隐私、数据与注销<view class="hint">清除本机数据 · 查看清理回执 · 反馈</view></view>
+</navigator>
 <navigator class="row" url="/pages/about/index">关于知序</navigator>

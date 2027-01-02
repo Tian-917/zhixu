@@ -12,6 +12,7 @@ import com.zhixu.course.AcademicSupport;
 import com.zhixu.course.CourseService;
 import com.zhixu.file.FileCleanup;
 import com.zhixu.paper.PaperService;
+import com.zhixu.privacy.ImportRemoval;
 import com.zhixu.question.Question;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -220,8 +221,9 @@ public class DraftService {
             files.closeReview(owner, id(current.parseJobId()), false);
             return;
         }
+        ImportRemoval.record(jdbc, owner, "DRAFT", draft);
         jdbc.update("""
-                UPDATE import_draft SET status='REMOVED',source_excerpt=NULL,candidates=NULL,expires_at=NULL,
+                UPDATE import_draft SET status='REMOVED',title='removed',source_excerpt=NULL,candidates=NULL,expires_at=NULL,
                     revision=revision+1 WHERE user_id=? AND id=?
                 """, owner, draft);
     }
@@ -239,6 +241,7 @@ public class DraftService {
                         expires_at=NULL,revision=revision+1 WHERE user_id=? AND id=? AND status='REVIEW'
                     """, paper, owner, draft) != 1) throw VERSION_CONFLICT.failure();
             if (current.parseJobId() != null) files.closeReview(owner, id(current.parseJobId()), true);
+            else ImportRemoval.record(jdbc, owner, "DRAFT", draft);
         }
         String version = jdbc.queryForObject("""
                 SELECT id FROM paper_version WHERE user_id=? AND paper_id=? AND version_no=1 AND published_at IS NOT NULL

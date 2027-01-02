@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 知序首发 API
-  version: 1.2.0
+  version: 1.3.0
   description: |-
     第 07 步接口契约，第 11 步补齐课表操作，第 12 步明确待办筛选和重复系列。路径使用同源 /api/v1，数据只向本人开放。
     默认使用 Bearer 会话。所有响应带 X-Request-Id。所有 ID 用十进制字符串，时间点用 UTC RFC 3339，纯日期和节次按 Asia/Shanghai。
@@ -178,6 +178,7 @@ paths:
         - 账号与数据
       summary: 预览账号数据范围
       operationId: getDataSummary
+      description: 返回本人各表记录数量，包括归档、已移除待办及已清理文件和导入稿的元数据。
       responses:
         "200":
           description: 请求成功。
@@ -202,7 +203,7 @@ paths:
         - 账号与数据
       summary: 确认数据清理或注销
       operationId: requestDeletion
-      description: 先保存自选的回执 ID 和凭证，再发起请求。相同回执 ID、凭证和范围重复请求复用；注销接受后立刻撤销会话。
+      description: 先保存自选的回执 ID 和凭证，再发起请求。同一账号、回执 ID、凭证和范围在有效期内重复请求复用。受理时提交关系清理，注销同时撤销全部会话。原件清理异步重试。回执保留 30 天。
       parameters:
         - $ref: "#/components/parameters/ReceiptToken"
       requestBody:
@@ -3113,7 +3114,7 @@ paths:
         - 试卷
       summary: 确认并彻底删除试卷
       operationId: deletePaper
-      description: 持确认凭证并核对当前影响范围。清理版本、练习、错题后重新统计，原考试及普通待办保留。
+      description: 持确认凭证并核对当前影响范围。过期或计数变化返回 412。相同凭证在删除记录存续期间可重放 204。清理版本、练习、错题后重新统计，原考试及普通待办保留。
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/Confirmation"
@@ -3409,6 +3410,7 @@ paths:
         - 试卷
       summary: 预览彻底删除影响
       operationId: previewPaperDeletion
+      description: 凭证有效 5 分钟，绑定本人、卷、版本及各项计数。待办关联含重复规则与实例。重启后需重新预览。
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -6498,6 +6500,7 @@ components:
         receiptId:
           type: string
           format: uuid
+          description: 使用小写十六进制的标准 UUID。
         confirm:
           const: true
     DeletionReceipt:

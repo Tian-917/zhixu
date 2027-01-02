@@ -224,6 +224,14 @@ export class Session {
     if (this.state.user) this.publish({ ...this.state.user, currentSemesterId })
   }
 
+  invalidate(scope: 'LEARNING' | 'ALL_DATA' | 'ACCOUNT' | 'PAPER') {
+    if (scope === 'ACCOUNT') return this.clear()
+    this.epoch++
+    this.pending = undefined
+    this.cache.clear()
+    if (scope === 'ALL_DATA') this.currentSemester(null)
+  }
+
   async logout() {
     const old = this.ticket
     try {

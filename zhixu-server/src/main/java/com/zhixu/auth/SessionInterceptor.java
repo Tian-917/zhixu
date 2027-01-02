@@ -23,7 +23,8 @@ public class SessionInterceptor implements WebMvcConfigurer, HandlerInterceptor 
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/**").excludePathPatterns("/api/v1/auth/wechat");
+        registry.addInterceptor(this).addPathPatterns("/api/v1/**").excludePathPatterns(
+                "/api/v1/auth/wechat", "/api/v1/deletion-receipts/{receiptId}");
     }
 
     @Override

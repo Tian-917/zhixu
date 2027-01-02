@@ -47,6 +47,7 @@ erDiagram
     app_user ||--o{ local_import_batch : previews
     app_user ||--o{ local_import_mapping : maps
     app_user ||--o{ deletion_request : requests
+    deletion_request ||--o{ deletion_object : queues
     app_user ||--o{ idempotency_record : deduplicates
 ```
 
@@ -85,7 +86,8 @@ erDiagram
 | `wrong_occurrence` | `practice_id`、`practice_item_id`、`question_version_id`、`wrong_item_id`、`occurred_at` | `(user_id, practice_item_id)` 唯一。已判题项最多贡献一次，且题项与错题聚合源必须相同 |
 | `local_import_batch` | `dataset_key`、`status`、可空 `normalized_payload`、`resolution`、`created_at`、`expires_at`、修订 | PREVIEW、CONFIRMED、EXPIRED。确认后清除预览载荷并保留映射回执 |
 | `local_import_mapping` | `dataset_key`、`entity_type`、`legacy_id`、可空 `target_id` | 主键 `(user_id, dataset_key, entity_type, legacy_id)`。按实体表检查目标所有权，删除目标后置空 |
-| `deletion_request` | `scope`、`status`、`receipt_token_digest`、`request_key`、`expires_at`、创建及完成时间 | `request_key` 是客户端预先选择的回执 UUID，与凭证摘要分别唯一。范围 LEARNING、ALL_DATA、ACCOUNT |
+| `deletion_request` | `scope`、`status`、`receipt_token_digest`、`request_key`、`expires_at`、创建及完成时间 | `request_key` 是客户端预先选择的回执 UUID，与凭证摘要分别唯一。公开范围 LEARNING、ALL_DATA、ACCOUNT。内部 PAPER、FILE、DRAFT 另存 `resource_id`。重试见 `retry_at` |
+| `deletion_object` | `request_id`、`object_key` | 待删除对象的联合主键，物理删除后移除 |
 | `idempotency_record` | `operation`、`request_key`、`input_digest`、`resource_id`、`expires_at` | 主键 `(user_id, operation, request_key)`，与对应业务写入同事务。读回资源时复核所有权及存续 |
 
 ## 所有权和课程归档
@@ -138,7 +140,7 @@ erDiagram
 ## 删除和匿名数据映射
 
 - 试卷永久删除先读预览。确认凭证绑定本人、试卷、影响范围及期限。服务锁定相关资源，复查影响范围，清空试卷发布指针、考试与待办的复习目标，以及对应导入稿和本机迁移映射，再按依赖移除错题贡献、错题、判分、提交、答案、练习题项、练习、选项、题目版本、卷版本和试卷。关联考试、普通待办和课程保留。统计按留存数据重新聚合。删除考试只删除该考试。
-- 清理个人数据区分 LEARNING（题库、导入、练习、错题）、ALL_DATA（同时清理云端日程）和 ACCOUNT（再撤销全部会话和清除微信身份）。注销接受请求后立即将用户置为 CLOSING，拒绝新业务写入，并让客户端用预先保存的随机回执凭证查询状态。状态从 PENDING 到 RUNNING，再到 DONE 或 FAILED。失败可由工作器恢复。备份恢复时需重放已完成清理，具体保留期和回执清除策略在第 22、26 步验收。
+- 清理个人数据区分 LEARNING（题库、导入、练习、错题）、ALL_DATA（同时清理云端日程）和 ACCOUNT（再撤销全部会话和清除微信身份）。第 22 步 [V7](../zhixu-server/src/main/resources/db/migration/V7__privacy.sql) 在同一用户锁事务内完成关系删除、撤销全部会话和清除身份，直接进入 CLOSED。客户端凭预存随机凭证查询 30 天内的回执。工作器处理 PENDING、RUNNING、DONE 和可重试 FAILED。隔离恢复须重放独立保存的删除记录，详见[隐私复核](privacy-review.md)。
 - 匿名迁移支持学期、课程、排课、考试、普通待办。设备生成稳定的 `datasetKey`，批次传递旧 ID 和明确关系。旧课表中的同一课程可映射到一个新课程并展开为多个排课条目；先按稳定旧 ID 与用户确认的归并关系处理。名称仅用于辅助预览。未绑定课程的旧考试可保留空课程并提示补关联。收到导入确认前，服务只保存预览。确认时复查归属与冲突、按父子次序写入并记录映射。允许创建、复用本人目标或跳过。已确认批次重放返回原结果，旧映射已删除时提示本人再次确认。客户端保留旧记录副本。旧版匿名存储读取和重复待办转换需独立实现并实测。
 
 ## API 约定与分页索引

@@ -174,6 +174,33 @@ password=$rootPassword
         $java.Refresh()
         Write-Host "Restart $current, drafts=$drafts, server peak working set MiB=$([Math]::Round($java.PeakWorkingSet64 / 1MB, 2))"
     }
+    if ($Full) {
+        # Exercise the packaged offline replay against the disposable schema, never a configured database.
+        Stop-Process -Id $java.Id
+        $java.WaitForExit()
+        $ledger = Join-Path $run 'ledger.tsv'
+        & "$bin/mysql.exe" "--defaults-extra-file=$clientFile" --database=zhixu --execute="
+            INSERT INTO app_user(id,appid,openid) VALUES(9000001,'test','restore');
+            INSERT INTO semester(user_id,name,first_monday,total_weeks) VALUES(9000001,'test','2027-03-01',18);"
+        Assert-ExitCode 'Replay fixture'
+        @('9000001','ACCOUNT','0',[guid]::NewGuid().ToString(),('a' * 64),'2027-01-01 00:00:00','2027-01-31 00:00:00') -join "`t" |
+            Set-Content -LiteralPath $ledger -Encoding ascii
+        $offline = Start-Process -FilePath 'java.exe' -Environment $childEnvironment -ArgumentList @(
+            '-jar', 'zhixu-server/target/zhixu-server-0.1.0-SNAPSHOT.jar', '--replay-deletions', "`"$ledger`"", '1'
+        ) -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run 'offline.log') `
+            -RedirectStandardError (Join-Path $run 'offline.err.log')
+        if (!$offline.WaitForExit(45000)) {
+            Stop-Process -Id $offline.Id
+            throw 'Offline replay timed out'
+        }
+        if ($offline.ExitCode -ne 0) { throw "Offline replay failed. See $run" }
+        $closed = & "$bin/mysql.exe" "--defaults-extra-file=$clientFile" --database=zhixu --batch --skip-column-names --execute="
+            SELECT COUNT(*) FROM app_user WHERE id=9000001 AND status='CLOSED'
+                AND NOT EXISTS (SELECT 1 FROM semester WHERE user_id=9000001);"
+        Assert-ExitCode 'Replay state'
+        if ($closed -ne 1) { throw 'Restored account not closed' }
+        Write-Host 'Offline deletion replay verified'
+    }
 } finally {
     if ($java -and -not $java.HasExited) {
         Stop-Process -Id $java.Id

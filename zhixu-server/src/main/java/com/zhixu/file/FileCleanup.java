@@ -7,6 +7,7 @@ import java.util.UUID;
 import com.zhixu.common.IdempotentCreation;
 import com.zhixu.common.SafeLog;
 import com.zhixu.course.AcademicSupport;
+import com.zhixu.privacy.ImportRemoval;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -71,6 +72,12 @@ public class FileCleanup {
         // A failed acknowledgement must not undo an already committed acceptance.
         if (!state.equals("UPLOADING") && !reason.equals("CANCELLED") && !reason.equals("DELETED")
                 && !reason.equals("EXPIRED") && !reason.equals("CONFIRMED")) return;
+        ImportRemoval.record(jdbc, owner, "FILE", id);
+        revoke(jdbc, owner, id, reason);
+    }
+
+    // Also used during offline restore. The ledger entry already exists in that transaction.
+    public static void revoke(JdbcTemplate jdbc, long owner, long id, String reason) {
         jdbc.update("""
                 UPDATE stored_file SET status='PURGE_PENDING',original_name='removed',purge_reason=?,
                     retry_at=UTC_TIMESTAMP(6) WHERE user_id=? AND id=?
@@ -81,7 +88,7 @@ public class FileCleanup {
                 """, owner, id);
         jdbc.update("""
                 UPDATE import_draft d JOIN parse_job j ON j.user_id=d.user_id AND j.id=d.parse_job_id
-                SET d.status='REMOVED',d.source_excerpt=NULL,d.candidates=NULL,d.expires_at=NULL,
+                SET d.status='REMOVED',d.title='removed',d.source_excerpt=NULL,d.candidates=NULL,d.expires_at=NULL,
                     d.revision=d.revision+1
                 WHERE j.user_id=? AND j.file_id=? AND d.status='REVIEW'
                 """, owner, id);
